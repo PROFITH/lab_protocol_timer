@@ -24,7 +24,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   flutter::DartProject project(L"data");
   // Impeller (default on Windows since Flutter 3.50) crashes inside ANGLE
   // when the second engine (Research Monitor) starts: use Skia.
-  project.set_impeller_switch(flutter::DartProject::ImpellerSwitch::Disabled);
+  project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
@@ -53,7 +53,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       [](std::vector<std::string> command_line_arguments) {
         flutter::DartProject project(L"data");
         project.set_impeller_switch(
-            flutter::DartProject::ImpellerSwitch::Disabled);
+            flutter::ImpellerSwitch::Disabled);
 
         project.set_dart_entrypoint_arguments(
             std::move(command_line_arguments));
