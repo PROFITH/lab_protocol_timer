@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
-"""Adds the function names of the Flutter engine to a crash report of the app.
+"""Adds function names to a crash report of the app.
 
 A report (`lpt_crash_<date>_<time>_<pid>.txt`, written by
-`windows/runner/crash_report.cpp`) gives each call as `module+offset`. For
-`flutter_windows.dll` this script downloads the symbols of the engine of that
-Flutter version (about 250 MB, kept in a cache folder) and prints the report
-with the nearest function below each offset:
+`windows/runner/crash_report.cpp`) gives each call as `module+offset`. This
+script prints the report with the nearest function below each offset:
 
+- of the runner and the plugins, with the symbols of that release
+  (`lab_protocol_timer_<version>_symbols.zip`, or the folder where it was
+  unpacked);
+- of `flutter_windows.dll`, with the symbols of the engine of that Flutter
+  version, which it downloads (about 250 MB, kept in a cache folder). The
+  symbols zip says which engine it is; without the zip, give `--flutter`.
+
+    python tool/symbolize_crash.py lpt_crash_2026-12-04_204226_24176.txt --symbols lab_protocol_timer_1.5.5_symbols.zip
     python tool/symbolize_crash.py lpt_crash_2026-12-04_204226_24176.txt --flutter 3.47.9
 
 It needs `llvm-pdbutil` and `llvm-undname` (LLVM tools) on the PATH. Several
 functions with the same machine code share one address, so a line can name
-more than one. The names are those of the public symbols: a function inlined
-into another shows as the outer one.
+more than one. A function inlined into another shows as the outer one, and
+the engine has public symbols only.
 """
 
 import argparse
@@ -23,14 +29,21 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import urllib.request
 import zipfile
 
-MODULE = 'flutter_windows.dll'
+ENGINE = 'flutter_windows.dll'
 # How many of the functions that share an address are named.
 SHOWN = 4
 ENGINE_VERSION_URL = 'https://raw.githubusercontent.com/flutter/flutter/{version}/bin/internal/engine.version'
 ENGINE_ZIP_URL = 'https://storage.googleapis.com/flutter_infra_release/flutter/{engine}/windows-x64-release/windows-x64-flutter.zip'
+
+# A place in the report, and the records of a PDB dump that name code.
+PLACE = re.compile(r'([\w.\-]+\.(?:exe|dll))\+0x([0-9a-f]+)', re.IGNORECASE)
+PUBLIC = re.compile(r'\| S_PUB32 \[size = \d+\] `(.*)`\s*$')
+PROCEDURE = re.compile(r'\| S_[GL]PROC32(?:_ID)? \[size = \d+\] `(.*)`\s*$')
+ADDRESS = re.compile(r'addr = (\d+):(\d+)')
 
 
 def engine_of(flutter_version):
@@ -42,7 +55,7 @@ def engine_of(flutter_version):
 
 def fetch_engine(engine, folder):
     """Leaves the DLL and its PDB of an engine revision in [folder]."""
-    dll, pdb = folder / MODULE, folder / (MODULE + '.pdb')
+    dll, pdb = folder / ENGINE, folder / (ENGINE + '.pdb')
     if dll.exists() and pdb.exists():
         return dll, pdb
     folder.mkdir(parents=True, exist_ok=True)
@@ -51,45 +64,64 @@ def fetch_engine(engine, folder):
     with urllib.request.urlopen(ENGINE_ZIP_URL.format(engine=engine)) as response, open(archive, 'wb') as out:
         shutil.copyfileobj(response, out)
     with zipfile.ZipFile(archive) as z:
-        z.extract(MODULE, folder)
-        z.extract(MODULE + '.pdb', folder)
+        z.extract(ENGINE, folder)
+        z.extract(ENGINE + '.pdb', folder)
     archive.unlink()
     return dll, pdb
 
 
-def pe_layout(dll):
-    """The link timestamp of a DLL and the address of each of its sections."""
-    data = dll.read_bytes()[:8192]
+def link_timestamp(dll):
+    """The link timestamp of a DLL, which the report gives for each module."""
+    data = dll.read_bytes()[:4096]
     pe = struct.unpack_from('<I', data, 0x3C)[0]
-    sections = struct.unpack_from('<H', data, pe + 6)[0]
-    timestamp = struct.unpack_from('<I', data, pe + 8)[0]
-    optional = struct.unpack_from('<H', data, pe + 20)[0]
-    offset = pe + 24 + optional
-    addresses = []
-    for _ in range(sections):
-        addresses.append(struct.unpack_from('<I', data, offset + 12)[0])
-        offset += 40
-    return timestamp, addresses
+    return struct.unpack_from('<I', data, pe + 8)[0]
 
 
-def load_symbols(dll, pdb, folder):
-    """The public symbols of the engine as (offset, mangled name), sorted."""
+def pdbutil(pdb, what):
+    """The lines of a dump of [pdb]."""
+    return subprocess.run(['llvm-pdbutil', 'dump', what, str(pdb)],
+                          capture_output=True, text=True, errors='replace', check=True).stdout.split('\n')
+
+
+def read_symbols(pdb, procedures):
+    """The code a PDB names, as (offset in the module, name), sorted.
+
+    The public symbols and, with [procedures], the functions of each object
+    file too, which include those that are not public (static, or in an
+    unnamed namespace) and come with their readable name.
+    """
+    sections = [int(found.group(1), 16)
+                for found in (re.search(r'^\s*([0-9A-F]+) virtual address', line, re.IGNORECASE)
+                              for line in pdbutil(pdb, '--section-headers')) if found]
+    named = {}
+    dumps = [(pdbutil(pdb, '--publics'), PUBLIC)]
+    if procedures:
+        # After the publics: at the same address the readable name stays.
+        dumps.append((pdbutil(pdb, '--symbols'), PROCEDURE))
+    for dump, record in dumps:
+        replaced = set()
+        for line, following in zip(dump, dump[1:]):
+            name, address = record.search(line), ADDRESS.search(following)
+            if not (name and address):
+                continue
+            section, offset = int(address.group(1)), int(address.group(2))
+            if not 1 <= section <= len(sections):
+                continue
+            place = sections[section - 1] + offset
+            if record is PROCEDURE and place not in replaced:
+                replaced.add(place)
+                named[place] = []
+            if name.group(1) not in named.setdefault(place, []):
+                named[place].append(name.group(1))
+    return sorted((place, name) for place, names in named.items() for name in names)
+
+
+def engine_symbols(pdb, folder):
+    """The symbols of the engine, read once and kept next to it."""
     table = folder / 'symbols.tsv'
     if not table.exists():
-        print('Reading the symbols...', file=sys.stderr)
-        _, sections = pe_layout(dll)
-        dump = subprocess.run(['llvm-pdbutil', 'dump', '--publics', str(pdb)],
-                              capture_output=True, text=True, errors='replace', check=True).stdout.split('\n')
-        symbols = []
-        for line, following in zip(dump, dump[1:]):
-            name = re.search(r'`(.*)`', line)
-            address = re.search(r'addr = (\d+):(\d+)', following)
-            if name and address:
-                section, offset = int(address.group(1)), int(address.group(2))
-                if 1 <= section <= len(sections):
-                    symbols.append((sections[section - 1] + offset, name.group(1)))
-        symbols.sort()
-        table.write_text(''.join(f'{offset:x}\t{name}\n' for offset, name in symbols))
+        print('Reading the symbols of the engine...', file=sys.stderr)
+        table.write_text(''.join(f'{offset:x}\t{name}\n' for offset, name in read_symbols(pdb, procedures=False)))
     symbols = []
     for line in table.read_text(errors='replace').split('\n'):
         if '\t' in line:
@@ -111,58 +143,93 @@ def demangle(names):
     return readable
 
 
+def names_at(symbols, offset):
+    """How far [offset] is into its function, and the names that share it."""
+    offsets = [place for place, _ in symbols]
+    index = bisect.bisect_right(offsets, offset) - 1
+    if index < 0:
+        return 0, []
+    start = symbols[index][0]
+    first = bisect.bisect_left(offsets, start)
+    return offset - start, [name for _, name in symbols[first:index + 1]]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('report', type=pathlib.Path, help='the lpt_crash_*.txt file')
-    which = parser.add_mutually_exclusive_group(required=True)
+    parser.add_argument('--symbols', type=pathlib.Path,
+                        help='lab_protocol_timer_<version>_symbols.zip of the release, or the folder where it was unpacked')
+    which = parser.add_mutually_exclusive_group()
     which.add_argument('--flutter', help='the Flutter version the app was built with, as the release notes say (3.47.9)')
     which.add_argument('--engine', help='the engine revision, instead of the Flutter version')
     parser.add_argument('--cache', type=pathlib.Path, default=pathlib.Path.home() / '.cache' / 'lpt_symbols',
-                        help='where the symbols are kept')
+                        help='where the symbols of the engine are kept')
     args = parser.parse_args()
+    if not (args.symbols or args.flutter or args.engine):
+        parser.error('give --symbols, --flutter or both')
 
     for tool in ('llvm-pdbutil', 'llvm-undname'):
         if shutil.which(tool) is None:
             sys.exit(f'{tool} is not on the PATH: install the LLVM tools')
 
     report = args.report.read_text(encoding='utf-8', errors='replace').split('\n')
-    engine = args.engine or engine_of(args.flutter)
-    folder = args.cache / engine
-    dll, pdb = fetch_engine(engine, folder)
+    modules = {found.group(1).lower() for line in report for found in PLACE.finditer(line)}
+    # The symbols of each module of the report that has them, by its name.
+    tables = {}
 
-    built, _ = pe_layout(dll)
-    for line in report:
-        stamp = re.search(re.escape(MODULE) + r' base=.* timestamp=0x([0-9a-f]+)', line, re.IGNORECASE)
-        if stamp and int(stamp.group(1), 16) != built:
-            print(f'WARNING: the report comes from another build of the engine (timestamp 0x{stamp.group(1)}, '
-                  f'these symbols are of 0x{built:08x}): the names below are wrong.', file=sys.stderr)
+    engine = args.engine or (engine_of(args.flutter) if args.flutter else None)
+    with tempfile.TemporaryDirectory() as unpacked:
+        folder = args.symbols
+        if folder and folder.is_file():
+            with zipfile.ZipFile(folder) as z:
+                z.extractall(unpacked)
+            folder = pathlib.Path(unpacked)
+        if folder:
+            notes = folder / 'README.txt'
+            about = notes.read_text(errors='replace') if notes.exists() else ''
+            version = re.search(r'lab_protocol_timer (\d+\.\d+\.\d+)', about)
+            reported = re.search(r'Lab Protocol Timer (\d+\.\d+\.\d+)', report[0])
+            if version and reported and version.group(1) != reported.group(1):
+                print(f'WARNING: the report comes from version {reported.group(1)} and these symbols are of '
+                      f'{version.group(1)}: the names of the runner and the plugins are wrong.', file=sys.stderr)
+            if not engine:
+                revision = re.search(r'engine ([0-9a-f]{40})', about)
+                engine = revision.group(1) if revision else None
+            for pdb in sorted(folder.glob('*.pdb')):
+                for module in modules:
+                    if module.rsplit('.', 1)[0] == pdb.stem.lower():
+                        tables[module] = read_symbols(pdb, procedures=True)
 
-    symbols = load_symbols(dll, pdb, folder)
-    offsets = [offset for offset, _ in symbols]
-    place = re.compile(re.escape(MODULE) + r'\+0x([0-9a-f]+)', re.IGNORECASE)
+    if engine and ENGINE in modules:
+        cache = args.cache / engine
+        dll, pdb = fetch_engine(engine, cache)
+        built = link_timestamp(dll)
+        for line in report:
+            stamp = re.search(re.escape(ENGINE) + r' base=.* timestamp=0x([0-9a-f]+)', line, re.IGNORECASE)
+            if stamp and int(stamp.group(1), 16) != built:
+                print(f'WARNING: the report comes from another build of the engine (timestamp 0x{stamp.group(1)}, '
+                      f'these symbols are of 0x{built:08x}): the names of {ENGINE} are wrong.', file=sys.stderr)
+        tables[ENGINE] = engine_symbols(pdb, cache)
+    elif ENGINE in modules:
+        print(f'The engine is not known (give --flutter): the places in {ENGINE} stay as they are.', file=sys.stderr)
 
-    def names_at(offset):
-        """How far [offset] is into its function, and the names that share it."""
-        index = bisect.bisect_right(offsets, offset) - 1
-        if index < 0:
-            return 0, []
-        start = symbols[index][0]
-        first = bisect.bisect_left(offsets, start)
-        return offset - start, [name for _, name in symbols[first:index + 1]]
+    def names_of(found):
+        symbols = tables.get(found.group(1).lower())
+        return names_at(symbols, int(found.group(2), 16)) if symbols else (0, [])
 
     wanted = set()
     for line in report:
-        for found in place.finditer(line):
-            wanted.update(names_at(int(found.group(1), 16))[1][:SHOWN])
+        for found in PLACE.finditer(line):
+            wanted.update(names_of(found)[1][:SHOWN])
     readable = demangle(sorted(wanted))
 
     for line in report:
-        found = place.search(line)
-        if not found:
+        found = PLACE.search(line)
+        distance, names = names_of(found) if found else (0, [])
+        if not names:
             print(line)
             continue
-        distance, names = names_at(int(found.group(1), 16))
-        where = ' | '.join(readable.get(n, n) for n in names[:SHOWN]) or '?'
+        where = ' | '.join(readable.get(n, n) for n in names[:SHOWN])
         more = f' (and {len(names) - SHOWN} more with the same code)' if len(names) > SHOWN else ''
         print(f'{line}  ->  {where}{more} +0x{distance:x}')
 
