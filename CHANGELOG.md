@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.5] - 2026-12-04
+
+### Fixed
+
+- **The app crashed when it was closed (also in v1.4.2).** It happened after the session is saved and the camera and Bluetooth are released, so it went unnoticed, but Windows recorded an error on each exit (`0xc0000005`, then `0xc000041d`, in `flutter_windows.dll`). The window plugin ends the app with its two windows still open, and the runner then destroyed them in an order that handed a window message to a Flutter view already gone. The process now ends as soon as the app asks to quit, and a window gives up its Flutter view before destroying it.
+
+### Changed
+
+- **The self-test keeps both windows drawing and closes the app the way the evaluator does.** It fails when one of the windows did not draw, when the app does not close by itself or when it ends with an error code. The one before left the participant window still and passed with the builds that closed in the laboratory; this one fails with Flutter 3.50.1 and passes with 3.47.9 on GitHub's machines. `release-windows.yml` can also be run without a tag (build and tests only) and with another Flutter (`flutter_version`), to try one before changing the pinned version.
+
 ## [1.5.4] - 2026-12-04
 
 ### Fixed

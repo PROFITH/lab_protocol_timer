@@ -105,9 +105,10 @@ Future<void> runSelfTest({
     exit(1);
   }
   debugPrint('[SELFTEST] OK');
-  // Out through the app's own way of closing; if that hangs, by force.
+  // Out through the app's own way of closing, which must end the process
+  // with code 0; if it hangs, by force and with an error code.
   unawaited(close());
   await Future<void>.delayed(const Duration(seconds: 20));
   debugPrint('[SELFTEST] La aplicación no se cerró sola');
-  exit(0);
+  exit(2);
 }

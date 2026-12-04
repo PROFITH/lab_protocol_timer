@@ -79,7 +79,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
-  ::CoUninitialize();
+  // The loop ends when Dart asks the window plugin to quit, which only posts
+  // WM_QUIT: every window and both Flutter engines are still alive. By then
+  // the session is saved and the Research Monitor has released the camera
+  // and Bluetooth (_close() in lib/main.dart), so the process ends here.
+  // Leaving it to the destructors tore the engines down in an order that
+  // crashed on every exit, and the monitor's would only run once Windows has
+  // already stopped its threads.
+  const UINT exit_code = static_cast<UINT>(msg.wParam);
+  ::TerminateProcess(::GetCurrentProcess(), exit_code);
 
-  return EXIT_SUCCESS;
+  return static_cast<int>(exit_code);
 }

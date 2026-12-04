@@ -24,11 +24,11 @@ With the sensors and the camera of a real session, on a computer of the laborato
 1. Install the pre-release and open the app. The start screen says the version at the bottom left.
 2. Choose the protocol of the next sessions, type a test participant and press **PREPARAR SESIÓN**. The Research Monitor must open and stay open, with its devices.
 3. Link the Polar sensors and open the camera in the monitor; start the session, let two activities pass, pause, resume and finish it. Check the participant's folder (video, Polar files, `session_events.csv`).
-4. Close the app and open it again.
+4. Close the app and open it again. Closing must leave no new «Application Error» of `lab_protocol_timer.exe` in the Event Viewer (see the last section).
 
 ## The self-test
 
-With the environment variable `LPT_SELFTEST=1` the app opens the Research Monitor with RUN4HEALTH (base), keeps **both windows drawing on every frame** for 30 s (`LPT_SELFTEST_SECONDS` changes it), writes `[SELFTEST] OK` to the log and closes. The workflow runs it on every build and fails when the app closes before the end or one of the windows did not draw.
+With the environment variable `LPT_SELFTEST=1` the app opens the Research Monitor with RUN4HEALTH (base), keeps **both windows drawing on every frame** for 30 s (`LPT_SELFTEST_SECONDS` changes it), writes `[SELFTEST] OK` to the log and closes the app the way the evaluator does. The workflow runs it on every build and fails when the app closes before the end, one of the windows did not draw, the app does not close by itself or it ends with an error code.
 
 Both windows drawing at once is what matters. The builds made with Flutter 3.50 close inside the graphics layer of the Flutter engine (ANGLE, `rx::StateManager11`) when the two windows draw at the same time, as when the monitor opens while the participant window is still changing. A first version of the self-test left the participant window still and passed with those builds; this one fails with Flutter 3.50.1 and passes with 3.47.9, on GitHub's own machines.
 

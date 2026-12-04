@@ -78,7 +78,7 @@ jobs:
       # Opens the Research Monitor as «Preparar sesión» does and keeps both
       # windows drawing for 30 s. It catches a build that does not start,
       # cannot open the monitor or closes while the two windows draw.
-      - name: Self-test (Research Monitor open, both windows drawing)
+      - name: Self-test (Research Monitor open, both windows drawing, clean exit)
         shell: pwsh
         run: |
           $env:LPT_SELFTEST = '1'
@@ -103,7 +103,14 @@ jobs:
               exit 1
             }
           }
-          if ($p.ExitCode -ne 0) { Write-Host "::warning::The self-test passed, but the app ended with exit code $($p.ExitCode)" }
+          if ($lines -match 'no se cerr. sola') {
+            Write-Host '::error::The self-test passed, but the app did not close by itself'
+            exit 1
+          }
+          if ($p.ExitCode -ne 0) {
+            Write-Host "::error::The self-test passed, but the app ended with exit code $($p.ExitCode): it crashed while closing"
+            exit 1
+          }
 
       - name: Portable zip
         shell: pwsh
