@@ -11,6 +11,7 @@ import 'session/timer_page.dart';
 import 'setup/participant_setup_page.dart';
 import 'ui/app_theme.dart';
 import 'utils/app_log.dart';
+import 'utils/self_test.dart';
 import 'windows/monitor_popout.dart';
 import 'windows/research_monitor_bridge.dart';
 import 'windows/research_monitor_window.dart';
@@ -107,6 +108,9 @@ Future<void> main(List<String> args) async {
   unawaited(RedcapConnection.refreshProject());
 
   runApp(const LabTimerApp());
+  if (selfTestRequested) {
+    unawaited(runSelfTest((c) => openResearchMonitorWindow(c as ProtocolConfiguration)));
+  }
 }
 
 /// The participant window: the setup, then the timer of each session.
