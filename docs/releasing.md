@@ -32,6 +32,8 @@ With the environment variable `LPT_SELFTEST=1` the app opens the Research Monito
 
 Both windows drawing at once is what matters. The builds made with Flutter 3.50 close inside the graphics layer of the Flutter engine (ANGLE, `rx::StateManager11`) when the two windows draw at the same time, as when the monitor opens while the participant window is still changing. A first version of the self-test left the participant window still and passed with those builds; this one fails with Flutter 3.50.1 and passes with 3.47.9, on GitHub's own machines.
 
+After the self-test the workflow starts the app twice more with `LPT_CRASH_TEST` (`thread`, then `callback`), which makes it fail on purpose after 5 s, and checks that the crash report is written with its call stack and its dump.
+
 It does not replace the check on a laboratory computer, which also tries the sensors, the camera and a whole session.
 
 ## Raising Flutter
@@ -45,5 +47,7 @@ Flutter 3.50.0 and 3.50.1 are known to fail (v1.4.3 to v1.5.3); 3.47.9 is the la
 ## When the app closes unexpectedly
 
 - The log is in `%APPDATA%\com.example\training_timer\logs\lpt_<date>.log` (paste that path in the address bar of the file explorer). Each line has the time and the window (`[w0]` participant window, `[w1]` Research Monitor); the first line of each start says the version. Logs are kept 14 days.
-- Windows keeps the crash in the Event Viewer: **Windows Logs → Application**, source «Application Error», `lab_protocol_timer.exe`. The module and the offset tell where it happened.
+- When the app closes because of an error, it leaves a report in the same folder and names it in the log (`[app] [ERROR] La app se cerró por un error…`). `lpt_crash_<date>_<time>_<pid>.txt` says what failed and the calls that led there, each as `module+offset`; the `.dmp` next to it holds the stack of every thread and opens with WinDbg. Send both with the log. The dump can hold a participant code that was in memory, so it stays inside the team.
+- `python tool/symbolize_crash.py <report.txt> --flutter <version>` adds the function names of the Flutter engine to a report (it downloads the symbols of that Flutter, about 250 MB, and needs the LLVM tools).
+- Windows keeps the crash in the Event Viewer too: **Windows Logs → Application**, source «Application Error», `lab_protocol_timer.exe`, with the module and the offset where it happened. An error that Windows records with the code `0xc0000409` leaves no report of the app.
 - Go back to the previous version with its installer (it installs over the newer one), and mark the failing release as a pre-release on GitHub so nobody else installs it.

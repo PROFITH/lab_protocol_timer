@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The app crashed when it was closed (also in v1.4.2).** It happened after the session is saved and the camera and Bluetooth are released, so it went unnoticed, but Windows recorded an error on each exit (`0xc0000005`, then `0xc000041d`, in `flutter_windows.dll`). The window plugin ends the app with its two windows still open, and the runner then destroyed them in an order that handed a window message to a Flutter view already gone. The process now ends as soon as the app asks to quit, and a window gives up its Flutter view before destroying it.
 
+### Added
+
+- **Crash report.** When the app closes because of an error outside Dart (what Windows records as «Application Error»), it now leaves `lpt_crash_<date>_<time>_<pid>.txt` next to the log, with the error and the calls that led to it, a `.dmp` with the stack of every thread, and a line in the log of the day that names the report. Until now only the Event Viewer knew, and it keeps a single address: finding the cause of the closes of 4 December took a day. The reports are kept 14 days, like the logs, and `tool/symbolize_crash.py` turns the addresses of the Flutter engine into function names.
+
 ### Changed
 
 - **The self-test keeps both windows drawing and closes the app the way the evaluator does.** It fails when one of the windows did not draw, when the app does not close by itself or when it ends with an error code. The one before left the participant window still and passed with the builds that closed in the laboratory; this one fails with Flutter 3.50.1 and passes with 3.47.9 on GitHub's machines. `release-windows.yml` can also be run without a tag (build and tests only) and with another Flutter (`flutter_version`), to try one before changing the pinned version.

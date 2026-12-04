@@ -112,6 +112,52 @@ jobs:
             exit 1
           }
 
+      - name: Crash report (the app fails on purpose)
+        shell: pwsh
+        run: |
+          $logs = Join-Path $env:APPDATA 'com.example\training_timer\logs'
+          foreach ($mode in 'thread', 'callback') {
+            $before = @(Get-ChildItem -Path $logs -Filter 'lpt_crash_*.txt' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+            $env:LPT_CRASH_TEST = $mode
+            $p = Start-Process -FilePath build/windows/x64/runner/Release/lab_protocol_timer.exe -PassThru
+            if (-not $p.WaitForExit(90000)) {
+              Stop-Process -Id $p.Id -Force
+              Write-Host "::error::The app did not close after failing on purpose ($mode)"
+              exit 1
+            }
+            Write-Host ("== {0}: exit code 0x{1:X8}" -f $mode, $p.ExitCode)
+            $report = Get-ChildItem -Path $logs -Filter 'lpt_crash_*.txt' -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Name } | Select-Object -First 1
+            if (-not $report) {
+              Write-Host "::error::No crash report was written ($mode)"
+              exit 1
+            }
+            $text = @(Get-Content $report.FullName)
+            $text | ForEach-Object { Write-Host $_ }
+            $frames = @($text | Where-Object { $_ -match '^  \d\d ' })
+            if (-not ($text -match '^exception: 0xc0000005 at lab_protocol_timer\.exe\+0x')) {
+              Write-Host "::error::The crash report does not say where the app failed ($mode)"
+              exit 1
+            }
+            if ($frames.Count -lt 3) {
+              Write-Host "::error::The crash report has no call stack ($mode)"
+              exit 1
+            }
+            if ($mode -eq 'callback' -and -not ($frames -match 'user32\.dll\+0x')) {
+              Write-Host '::error::The call stack does not go through the window procedure'
+              exit 1
+            }
+            $dump = [IO.Path]::ChangeExtension($report.FullName, '.dmp')
+            if (-not (Test-Path $dump) -or (Get-Item $dump).Length -lt 20000) {
+              Write-Host "::error::No minidump was written ($mode)"
+              exit 1
+            }
+            Write-Host "Minidump: $((Get-Item $dump).Length) bytes"
+            if (-not (Select-String -Path (Join-Path $logs 'lpt_*.log') -Pattern $report.Name -SimpleMatch -Quiet)) {
+              Write-Host "::error::The log of the day does not name the crash report ($mode)"
+              exit 1
+            }
+          }
+
       - name: Portable zip
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "lab_protocol_timer_${{ steps.version.outputs.version }}_windows.zip"
