@@ -38,6 +38,19 @@ jobs:
       - run: flutter pub get
       - run: flutter build windows --release
 
+      - name: Self-test (open the Research Monitor as «Preparar sesión»)
+        id: selftest
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:LPT_SELFTEST = '1'
+          $p = Start-Process -FilePath build/windows/x64/runner/Release/lab_protocol_timer.exe -PassThru
+          if (-not $p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; Write-Host 'TIMEOUT' }
+          Write-Host "Exit code: $($p.ExitCode)"
+          Get-ChildItem -Path $env:APPDATA,$env:LOCALAPPDATA -Recurse -Filter 'lpt_*.log' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName }
+          Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue | Where-Object { $_.Message -like '*lab_protocol_timer*' } | Format-List TimeCreated,Id,Message
+          if ($p.ExitCode -ne 0) { exit 1 }
+
       - name: Portable zip
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "lab_protocol_timer_${{ steps.version.outputs.version }}_windows.zip"
