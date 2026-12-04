@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.4] - 2026-12-04
+
+### Fixed
+
+- **The app closed when the Research Monitor opened (v1.4.3 to v1.5.3).** v1.4.2, built with Flutter 3.47.9, works; every release since was built with Flutter 3.50, which the release workflow took as the latest stable. The workflow now pins Flutter 3.47.9. The changes tried in v1.5.2 (Impeller off) and v1.5.3 (Bluetooth in one engine) did not fix it and are reverted: the Windows runner is that of v1.4.2.
+
+### Added
+
+- **Log file.** `%APPDATA%\com.example\training_timer\logs\lpt_<date>.log` keeps what each window prints and the uncaught errors (14 days).
+- **Emergency mode.** `lab_protocol_timer.exe sin-monitor` runs the session without the Research Monitor (no live Polar or video).
+
 ## [1.5.0] - 2026-11-12
 
 ### Added

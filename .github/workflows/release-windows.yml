@@ -25,7 +25,11 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
+          # Pinned: with Flutter 3.50 (v1.4.3 to v1.5.3) the app closes on
+          # real computers when the Research Monitor opens. v1.4.2, built
+          # with 3.47.9, works. Do not raise it without a test on a lab PC.
           channel: stable
+          flutter-version: 3.47.9
           cache: true
 
       - name: Version from pubspec.yaml
