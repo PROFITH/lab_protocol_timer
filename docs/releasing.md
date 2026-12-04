@@ -1,6 +1,6 @@
 # Releasing the Windows app
 
-On 4 December 2026 the app closed on every laboratory computer when the Research Monitor opened, on the morning of a session. Every release since v1.4.3 had been built with a newer Flutter than v1.4.2 (the workflow took «the latest stable»), none had been tried on a real computer before becoming the latest release, and the build GitHub makes does not show the failure. The rules below are there so that this cannot happen again.
+On 4 December 2026 the app closed on every laboratory computer when the Research Monitor opened, on the morning of a session. Every release since v1.4.3 had been built with a newer Flutter than v1.4.2 (the workflow took «the latest stable»), none had been tried on a real computer before becoming the latest release, and the self-test the workflow ran then did not show the failure. The rules below are there so that this cannot happen again.
 
 ## The rules
 
@@ -12,7 +12,7 @@ On 4 December 2026 the app closed on every laboratory computer when the Research
 ## Publishing a version
 
 1. In the pull request: raise `version:` in `pubspec.yaml` and `appVersion` in `lib/app_version.dart` (a test keeps them equal) and add the entry to `CHANGELOG.md`. The run of the pull request must be green: tests, Windows build and self-test.
-2. Publish the pre-release from the branch of the pull request: **Actions → Windows build and release → Run workflow**, choose the branch, tag `v<version>`. The tag is created on that commit.
+2. Publish the pre-release from the branch of the pull request: **Actions → Windows build and release → Run workflow**, choose the branch, tag `v<version>`. The tag is created on that commit. (Without a tag the workflow only builds and tests.)
 3. Do the check on a laboratory computer (below) with the installer of the pre-release.
 4. If it passes: merge the pull request, then **Actions → Promote a release to stable → Run workflow** with the tag and who tried it, where and what. The release becomes the latest one and the note is added to it.
 5. If it fails: do not merge or promote. Attach the log (below) to the issue; the next attempt is a new version.
@@ -26,12 +26,18 @@ With the sensors and the camera of a real session, on a computer of the laborato
 3. Link the Polar sensors and open the camera in the monitor; start the session, let two activities pass, pause, resume and finish it. Check the participant's folder (video, Polar files, `session_events.csv`).
 4. Close the app and open it again.
 
-The self-test of the workflow (`LPT_SELFTEST=1`: opens the Research Monitor with RUN4HEALTH (base), keeps it 30 s and quits) only shows that the build starts and can open the monitor. It passed with the builds that closed on real computers, so it never replaces this check.
+## The self-test
+
+With the environment variable `LPT_SELFTEST=1` the app opens the Research Monitor with RUN4HEALTH (base), keeps **both windows drawing on every frame** for 30 s (`LPT_SELFTEST_SECONDS` changes it), writes `[SELFTEST] OK` to the log and closes. The workflow runs it on every build and fails when the app closes before the end or one of the windows did not draw.
+
+Both windows drawing at once is what matters. The builds made with Flutter 3.50 close inside the graphics layer of the Flutter engine (ANGLE, `rx::StateManager11`) when the two windows draw at the same time, as when the monitor opens while the participant window is still changing. A first version of the self-test left the participant window still and passed with those builds; this one fails with Flutter 3.50.1 and passes with 3.47.9, on GitHub's own machines.
+
+It does not replace the check on a laboratory computer, which also tries the sensors, the camera and a whole session.
 
 ## Raising Flutter
 
-1. Dispatch `release-windows.yml` on `main` with the tag `v<current version>-flutter<new>` and `flutter_version` set to the new one. This publishes a trial pre-release of the code already in use, built with the new Flutter.
-2. Do the check on a laboratory computer with it.
+1. Dispatch `release-windows.yml` on `main` with `flutter_version` set to the new one and no tag: it builds the code already in use with the new Flutter and runs the tests and the self-test, without publishing anything.
+2. If that is green, dispatch it again with the tag `v<current version>-flutter<new>`: this publishes a trial pre-release. Do the check on a laboratory computer with it.
 3. Only if it passes: change `FLUTTER_VERSION` in a pull request and publish the next version as usual.
 
 Flutter 3.50.0 and 3.50.1 are known to fail (v1.4.3 to v1.5.3); 3.47.9 is the last one known to work.
