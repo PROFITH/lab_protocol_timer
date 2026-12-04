@@ -99,13 +99,13 @@ jobs:
           $pdbs = @(Get-ChildItem build\windows\x64 -Recurse -Filter *.pdb | ForEach-Object { $_.DirectoryName } | Sort-Object -Unique) -join ';'
           $env:_NT_SYMBOL_PATH = "C:\flutter_sym;$pdbs;srv*C:\symcache*https://msdl.microsoft.com/download/symbols"
           @'
-          sxe -c ".echo ==== AV (first chance) ====; .lastevent; r; .echo ==== STACK ====; kn 100; .echo ==== ALL THREADS ====; ~*kn 30; gn" -c2 ".echo ==== AV (second chance) ====; q" av
+          sxe -c ".echo ==== AV (first chance) ====; .lastevent; r; .echo ==== STACK ====; kn 100; .echo ==== ALL THREADS ====; ~*kn 40; .echo ==== END ====; gn" -c2 ".echo ==== AV (second chance) ====; q" av
           sxd -c2 ".echo ==== other exception (second chance) ====; .lastevent; kn 60; q" *
           g
           '@ -replace '(?m)^\s+', '' | Set-Content cdb_av.txt
           $env:LPT_SELFTEST = '1'
           $env:LPT_SELFTEST_SECONDS = '${{ inputs.flutter_version == '' && '6' || '30' }}'
-          & $cdb -g -G -cf cdb_av.txt build\windows\x64\runner\Release\lab_protocol_timer.exe 2>&1 | ForEach-Object { "$_" }
+          & $cdb -G -cf cdb_av.txt build\windows\x64\runner\Release\lab_protocol_timer.exe 2>&1 | ForEach-Object { "$_" }
           Write-Host "cdb exit: $LASTEXITCODE"
           Get-ChildItem -Path $env:APPDATA -Recurse -Filter 'lpt_*.log' -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName | Select-Object -Last 15; Remove-Item $_.FullName }
 
