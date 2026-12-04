@@ -78,6 +78,7 @@ Future<void> main(List<String> args) async {
     // A toggle here is sent to the participant window.
     ThemeSync.install(() => const [0]);
 
+    if (selfTestRequested) countSelfTestFrames();
     runApp(
       ThemeScope(
         builder: (context, mode) => MaterialApp(
@@ -86,6 +87,7 @@ Future<void> main(List<String> args) async {
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,
           themeMode: mode,
+          builder: selfTestRequested ? (context, child) => SelfTestOverlay(child: child!) : null,
           home: const ResearchMonitorHost(
             protocolConfiguration: defaultProtocolConfiguration,
           ),
@@ -109,7 +111,14 @@ Future<void> main(List<String> args) async {
 
   runApp(const LabTimerApp());
   if (selfTestRequested) {
-    unawaited(runSelfTest((c) => openResearchMonitorWindow(c as ProtocolConfiguration)));
+    countSelfTestFrames();
+    unawaited(runSelfTest(
+      open: (c) => openResearchMonitorWindow(c as ProtocolConfiguration),
+      close: () async {
+        await ResearchMonitorBridge.instance.closeMonitorWindow();
+        await MultiWindowManager.current.destroy();
+      },
+    ));
   }
 }
 
@@ -217,6 +226,7 @@ class _LabTimerAppState extends State<LabTimerApp> with WindowListener {
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
         themeMode: mode,
+        builder: selfTestRequested ? (context, child) => SelfTestOverlay(child: child!) : null,
         home: _setupPage(),
       ),
     );

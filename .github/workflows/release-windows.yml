@@ -13,8 +13,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag of the release (e.g. v1.5.4); created on this commit if it does not exist'
-        required: true
+        description: 'Tag of the pre-release (e.g. v1.5.4), created on this commit; empty: build and test only'
+        required: false
       flutter_version:
         description: 'Only to try another Flutter (e.g. 3.50.1); empty: the pinned version'
         required: false
@@ -41,8 +41,9 @@ jobs:
           flutter-version: ${{ inputs.flutter_version || env.FLUTTER_VERSION }}
           cache: true
 
-      # The packages of pubspec.lock, never newer ones.
-      - run: flutter pub get --enforce-lockfile
+      # The packages of pubspec.lock, never newer ones (another Flutter pins
+      # some of them differently, so a trial with it resolves them again).
+      - run: flutter pub get ${{ inputs.flutter_version == '' && '--enforce-lockfile' || '' }}
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
 
@@ -67,23 +68,22 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           flutter --version
 
-      - run: flutter pub get --enforce-lockfile
+      - run: flutter pub get ${{ inputs.flutter_version == '' && '--enforce-lockfile' || '' }}
 
       # Two windows append to one log file: checked with Windows' file locks.
       - run: flutter test test/app_log_test.dart
 
       - run: flutter build windows --release
 
-      # Opens the Research Monitor as «Preparar sesión» does and keeps it
-      # 30 s. It catches a build that does not start or cannot open the
-      # monitor. It does NOT catch the close of v1.4.3 to v1.5.3, which only
-      # happens on real computers: that is what the pre-release is for.
-      - name: Self-test (open the Research Monitor)
+      # Opens the Research Monitor as «Preparar sesión» does and keeps both
+      # windows drawing for 30 s. It catches a build that does not start,
+      # cannot open the monitor or closes while the two windows draw.
+      - name: Self-test (Research Monitor open, both windows drawing)
         shell: pwsh
         run: |
           $env:LPT_SELFTEST = '1'
           $p = Start-Process -FilePath build/windows/x64/runner/Release/lab_protocol_timer.exe -PassThru
-          if (-not $p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; Write-Host 'TIMEOUT' }
+          if (-not $p.WaitForExit(150000)) { Stop-Process -Id $p.Id -Force; Write-Host 'TIMEOUT' }
           Write-Host "Exit code: $($p.ExitCode)"
           $lines = @(Get-ChildItem -Path $env:APPDATA -Recurse -Filter 'lpt_*.log' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName })
           $lines | ForEach-Object { Write-Host $_ }
@@ -92,9 +92,16 @@ jobs:
             Write-Host '::error::The self-test did not finish: the app or the Research Monitor closed'
             exit 1
           }
-          if (-not ($lines -match '\[w1\] \[MONITOR\]')) {
-            Write-Host '::error::The Research Monitor wrote nothing to the log shared with the main window'
-            exit 1
+          foreach ($w in 'w0', 'w1') {
+            $frames = 0
+            foreach ($line in $lines) {
+              if ($line -match "\[${w}\] \[SELFTEST\] fotogramas=(\d+)") { $frames = [Math]::Max($frames, [int]$Matches[1]) }
+            }
+            Write-Host "Frames drawn by ${w}: $frames"
+            if ($frames -lt 30) {
+              Write-Host "::error::The window ${w} drew $frames frames during the self-test: both must be drawing"
+              exit 1
+            }
           }
           if ($p.ExitCode -ne 0) { Write-Host "::warning::The self-test passed, but the app ended with exit code $($p.ExitCode)" }
 
@@ -121,7 +128,7 @@ jobs:
           retention-days: 30
 
   release:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
     needs: [test, windows]
     runs-on: ubuntu-latest
     env:
