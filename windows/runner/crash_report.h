@@ -15,9 +15,9 @@
 // Windows still records the error as before (Event Viewer).
 //
 // With the environment variable `LPT_CRASH_TEST` the app fails on purpose
-// 5 s after it starts, to check that the report is written: `thread` fails
-// on a thread of its own, `callback` inside a window procedure called by
-// Windows.
+// 5 s after it starts (`LPT_CRASH_TEST_SECONDS` changes it), to check that
+// the report is written: `thread` fails on a thread of its own, `callback`
+// inside a window procedure called by Windows.
 void InstallCrashReporter();
 
 #endif  // RUNNER_CRASH_REPORT_H_

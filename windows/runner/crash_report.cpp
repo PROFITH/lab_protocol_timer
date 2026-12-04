@@ -37,10 +37,11 @@ wchar_t g_log_path[kPathLength];
 EXCEPTION_POINTERS* g_dump_pointers = nullptr;
 DWORD g_dump_thread_id = 0;
 
-// The crash test: where it writes (never a valid address) and whether it
-// fails inside a window procedure.
+// The crash test: where it writes (never a valid address), whether it fails
+// inside a window procedure and how long it waits before it fails.
 volatile int* volatile g_nowhere = nullptr;
 bool g_crash_test_in_callback = false;
+DWORD g_crash_test_wait = 5000;
 
 int Length(const wchar_t* text) {
   int length = 0;
@@ -369,13 +370,15 @@ void PutTime(const SYSTEMTIME& now) {
   PutDecimal(now.wMilliseconds, 3);
 }
 
-void WriteText(const wchar_t* path, DWORD disposition) {
+// Writes what is in g_text at the end of a file, which is created if it is
+// not there.
+void WriteText(const wchar_t* path) {
   // The log of the day is locked by the app for the instant of each line.
   for (int attempt = 0; attempt < 5; ++attempt) {
     HANDLE file = CreateFileW(
         path, FILE_APPEND_DATA,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-        disposition, FILE_ATTRIBUTE_NORMAL, nullptr);
+        OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file != INVALID_HANDLE_VALUE) {
       DWORD written = 0;
       const BOOL done = WriteFile(file, g_text, static_cast<DWORD>(g_length),
@@ -451,7 +454,7 @@ void WriteReport(EXCEPTION_POINTERS* pointers) {
   PutStack(*pointers->ContextRecord);
   Put("modules:\r\n");
   PutModules();
-  WriteText(g_report_path, CREATE_ALWAYS);
+  WriteText(g_report_path);
 
   // One line in the log of the day, in the format of its other lines.
   g_length = 0;
@@ -464,7 +467,7 @@ void WriteReport(EXCEPTION_POINTERS* pointers) {
   Put(". Informe: ");
   PutWide(report_name);
   Put("\n");
-  WriteText(g_log_path, OPEN_ALWAYS);
+  WriteText(g_log_path);
 
   // The dump is written by another thread, so that it holds this one as it
   // was, and it is not waited for longer than a few seconds.
@@ -598,7 +601,7 @@ LRESULT CALLBACK CrashTestWindowProc(HWND window, UINT message, WPARAM wparam,
 }
 
 DWORD WINAPI CrashTestThread(LPVOID) {
-  Sleep(5000);
+  Sleep(g_crash_test_wait);
   if (g_crash_test_in_callback) {
     // Windows calls the window procedure from inside DestroyWindow, as it
     // did in the crash at exit of v1.4.2.
@@ -626,6 +629,23 @@ void StartCrashTest() {
   g_crash_test_in_callback = Equal(mode, L"callback");
   if (!g_crash_test_in_callback && !Equal(mode, L"thread")) {
     return;
+  }
+  // `LPT_CRASH_TEST_SECONDS`: up to an hour, in digits only.
+  wchar_t seconds[8];
+  const DWORD digits =
+      GetEnvironmentVariableW(L"LPT_CRASH_TEST_SECONDS", seconds, 8);
+  if (digits > 0 && digits < 8) {
+    DWORD wait = 0;
+    for (DWORD i = 0; i < digits; ++i) {
+      if (seconds[i] < L'0' || seconds[i] > L'9') {
+        wait = 0;
+        break;
+      }
+      wait = wait * 10 + static_cast<DWORD>(seconds[i] - L'0');
+    }
+    if (wait > 0 && wait <= 3600) {
+      g_crash_test_wait = wait * 1000;
+    }
   }
   HANDLE thread = CreateThread(nullptr, 0, CrashTestThread, nullptr, 0,
                                nullptr);

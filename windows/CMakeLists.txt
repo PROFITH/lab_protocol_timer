@@ -47,6 +47,13 @@ endfunction()
 
 add_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
 
+# Symbols (PDB) of the runner and the plugins in release builds, to read a
+# crash report or a minidump that comes from a laboratory computer. They are
+# not installed: the release workflow publishes them apart. /OPT:REF and
+# /OPT:ICF keep the linker optimizing as it does without /DEBUG.
+add_compile_options("$<$<CONFIG:Release>:/Zi>")
+add_link_options("$<$<CONFIG:Release>:/DEBUG>" "$<$<CONFIG:Release>:/OPT:REF>" "$<$<CONFIG:Release>:/OPT:ICF>")
+
 # Flutter library and tool build rules.
 set(FLUTTER_MANAGED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter")
 add_subdirectory(${FLUTTER_MANAGED_DIR})

@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Crash report.** When the app closes because of an error outside Dart (what Windows records as «Application Error»), it now leaves `lpt_crash_<date>_<time>_<pid>.txt` next to the log, with the error and the calls that led to it, a `.dmp` with the stack of every thread, and a line in the log of the day that names the report. Until now only the Event Viewer knew, and it keeps a single address: finding the cause of the closes of 4 December took a day. The reports are kept 14 days, like the logs, and `tool/symbolize_crash.py` turns the addresses of the Flutter engine into function names.
+- **Crash report.** When the app closes because of an error outside Dart (what Windows records as «Application Error»), it now leaves `lpt_crash_<date>_<time>_<pid>.txt` next to the log, with the error and the calls that led to it, a `.dmp` with the stack of every thread, and a line in the log of the day that names the report. Until now only the Event Viewer knew, and it keeps a single address: finding the cause of the closes of 4 December took a day. The reports are kept 14 days, like the logs, and `tool/symbolize_crash.py` turns the addresses of the Flutter engine into function names. Each release also carries the symbols of the runner and the plugins (`lab_protocol_timer_<version>_symbols.zip`, not installed) to read the dump.
 
 ### Changed
 

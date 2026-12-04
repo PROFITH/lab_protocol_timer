@@ -116,8 +116,15 @@ jobs:
         shell: pwsh
         run: |
           $logs = Join-Path $env:APPDATA 'com.example\training_timer\logs'
+          # As a self-test and after 30 s, so that it fails with both windows
+          # drawing: the report must also be written with two engines running.
+          $env:LPT_SELFTEST = '1'
+          $env:LPT_SELFTEST_SECONDS = '120'
+          $env:LPT_CRASH_TEST_SECONDS = '30'
+          $opened = '[w1] [SELFTEST] fotogramas='
           foreach ($mode in 'thread', 'callback') {
             $before = @(Get-ChildItem -Path $logs -Filter 'lpt_crash_*.txt' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+            $drawn = @(Select-String -Path (Join-Path $logs 'lpt_*.log') -Pattern $opened -SimpleMatch -ErrorAction SilentlyContinue).Count
             $env:LPT_CRASH_TEST = $mode
             $p = Start-Process -FilePath build/windows/x64/runner/Release/lab_protocol_timer.exe -PassThru
             if (-not $p.WaitForExit(90000)) {
@@ -126,6 +133,15 @@ jobs:
               exit 1
             }
             Write-Host ("== {0}: exit code 0x{1:X8}" -f $mode, $p.ExitCode)
+            $monitorFrames = 0
+            Select-String -Path (Join-Path $logs 'lpt_*.log') -Pattern $opened -SimpleMatch -ErrorAction SilentlyContinue | Select-Object -Skip $drawn | ForEach-Object {
+              if ($_.Line -match 'fotogramas=(\d+)') { $monitorFrames = [Math]::Max($monitorFrames, [int]$Matches[1]) }
+            }
+            Write-Host "Frames drawn by the Research Monitor before the failure: $monitorFrames"
+            if ($monitorFrames -lt 30) {
+              Write-Host "::error::The app failed before the Research Monitor was drawing ($mode)"
+              exit 1
+            }
             $report = Get-ChildItem -Path $logs -Filter 'lpt_crash_*.txt' -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Name } | Select-Object -First 1
             if (-not $report) {
               Write-Host "::error::No crash report was written ($mode)"
@@ -158,6 +174,35 @@ jobs:
             }
           }
 
+      - name: Symbols (published apart, never installed)
+        shell: pwsh
+        run: |
+          $bundle = 'build/windows/x64/runner/Release'
+          New-Item -ItemType Directory -Force symbols | Out-Null
+          $pdbs = @(Get-ChildItem build/windows/x64 -Recurse -Filter *.pdb)
+          foreach ($binary in Get-ChildItem $bundle -File | Where-Object { $_.Extension -in '.exe', '.dll' }) {
+            $pdb = $pdbs | Where-Object { $_.BaseName -eq $binary.BaseName } | Select-Object -First 1
+            if ($pdb) { Copy-Item $pdb.FullName symbols/ }
+          }
+          Get-ChildItem $bundle -Recurse -Filter *.pdb | Remove-Item
+          if (-not (Test-Path symbols/lab_protocol_timer.pdb)) {
+            Write-Host '::error::The build left no symbols of the runner'
+            exit 1
+          }
+          $flutter = if ($env:FLUTTER_ROOT) { $env:FLUTTER_ROOT } else { Split-Path (Split-Path (Get-Command flutter).Source) }
+          $engine = 'unknown'
+          foreach ($file in 'bin/cache/engine.stamp', 'bin/internal/engine.version') {
+            $stamp = Join-Path $flutter $file
+            if (Test-Path $stamp) { $engine = (Get-Content $stamp -Raw).Trim(); break }
+          }
+          @(
+            "Symbols (PDB) of lab_protocol_timer ${{ steps.version.outputs.version }}: the runner and its plugins."
+            "Built with Flutter ${{ inputs.flutter_version || env.FLUTTER_VERSION }}, engine $engine."
+            "The symbols of flutter_windows.dll are those of that engine: see docs/releasing.md."
+          ) | Set-Content symbols/README.txt
+          Get-ChildItem symbols | ForEach-Object { Write-Host ("{0,12} {1}" -f $_.Length, $_.Name) }
+          Compress-Archive -Path symbols/* -DestinationPath "lab_protocol_timer_${{ steps.version.outputs.version }}_symbols.zip"
+
       - name: Portable zip
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "lab_protocol_timer_${{ steps.version.outputs.version }}_windows.zip"
@@ -177,6 +222,7 @@ jobs:
           name: lab_protocol_timer_${{ steps.version.outputs.version }}_windows
           path: |
             lab_protocol_timer_*_windows.zip
+            lab_protocol_timer_*_symbols.zip
             build/installer/*.exe
           retention-days: 30
 
@@ -217,7 +263,7 @@ jobs:
           body: |
             **Pre-release: not yet tried on a laboratory computer. Do not install it for a session.** It becomes the latest release once it has been tried (`docs/releasing.md`).
 
-            See CHANGELOG.md. Install with lab_protocol_timer_setup_${{ env.VERSION }}.exe, or unzip the portable zip and run lab_protocol_timer.exe.
+            See CHANGELOG.md. Install with lab_protocol_timer_setup_${{ env.VERSION }}.exe, or unzip the portable zip (`_windows.zip`) and run lab_protocol_timer.exe. The `_symbols.zip` is not needed to use the app: it is for reading a crash report.
 
             Built with Flutter ${{ inputs.flutter_version || env.FLUTTER_VERSION }}.
           files: |

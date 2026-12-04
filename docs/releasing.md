@@ -32,7 +32,7 @@ With the environment variable `LPT_SELFTEST=1` the app opens the Research Monito
 
 Both windows drawing at once is what matters. The builds made with Flutter 3.50 close inside the graphics layer of the Flutter engine (ANGLE, `rx::StateManager11`) when the two windows draw at the same time, as when the monitor opens while the participant window is still changing. A first version of the self-test left the participant window still and passed with those builds; this one fails with Flutter 3.50.1 and passes with 3.47.9, on GitHub's own machines.
 
-After the self-test the workflow starts the app twice more with `LPT_CRASH_TEST` (`thread`, then `callback`), which makes it fail on purpose after 5 s, and checks that the crash report is written with its call stack and its dump.
+After the self-test the workflow starts the app twice more, again as a self-test and with `LPT_CRASH_TEST` (`thread`, then `callback`), which makes it fail on purpose (after 5 s, or `LPT_CRASH_TEST_SECONDS`; the workflow waits until both windows are drawing), and checks that the crash report is written with its call stack and its dump.
 
 It does not replace the check on a laboratory computer, which also tries the sensors, the camera and a whole session.
 
@@ -44,10 +44,19 @@ It does not replace the check on a laboratory computer, which also tries the sen
 
 Flutter 3.50.0 and 3.50.1 are known to fail (v1.4.3 to v1.5.3); 3.47.9 is the last one known to work.
 
+### Why Flutter 3.50 fails
+
+The app runs two Flutter engines in one process, one per window, and both draw through the same Direct3D 11 renderer of ANGLE, which keeps a single cache of the state in use for all of them (`rx::StateManager11`). Every time an engine makes its surface current (`eglMakeCurrent`: each engine on every frame, and the main thread when a window is created), ANGLE empties part of that cache (`StateManager11::onMakeCurrent`).
+
+Up to Flutter 3.47.9, ANGLE ran `eglMakeCurrent` and the drawing calls under the same global lock, so the cache was never emptied in the middle of a drawing call of the other engine. In the ANGLE of Flutter 3.50, `eglMakeCurrent` takes a lock of the display only, while the drawing calls still take the global one: one engine can empty the cache while the other is drawing, which then reads a null pointer (`rx::Renderer11::drawArrays`, `rx::StateManager11::updateState`, `syncProgram`, `applyUniformsForShader`). This was read in the two engines' binaries, with their public symbols, on 4 December 2026.
+
+So an app with one window is not affected, and neither is this one while a single window draws. A newer Flutter is safe for this app only when ANGLE serializes those calls again, or when its two engines stop sharing a display. The self-test is what tells.
+
 ## When the app closes unexpectedly
 
 - The log is in `%APPDATA%\com.example\training_timer\logs\lpt_<date>.log` (paste that path in the address bar of the file explorer). Each line has the time and the window (`[w0]` participant window, `[w1]` Research Monitor); the first line of each start says the version. Logs are kept 14 days.
 - When the app closes because of an error, it leaves a report in the same folder and names it in the log (`[app] [ERROR] La app se cerró por un error…`). `lpt_crash_<date>_<time>_<pid>.txt` says what failed and the calls that led there, each as `module+offset`; the `.dmp` next to it holds the stack of every thread and opens with WinDbg. Send both with the log. The dump can hold a participant code that was in memory, so it stays inside the team.
 - `python tool/symbolize_crash.py <report.txt> --flutter <version>` adds the function names of the Flutter engine to a report (it downloads the symbols of that Flutter, about 250 MB, and needs the LLVM tools).
+- Each release carries `lab_protocol_timer_<version>_symbols.zip`: the symbols (PDB) of the runner and the plugins of that build, which are not installed. With them WinDbg shows the functions and the lines of those modules in the `.dmp` (`.sympath+ <folder where the zip was unpacked>`, then `.reload`).
 - Windows keeps the crash in the Event Viewer too: **Windows Logs → Application**, source «Application Error», `lab_protocol_timer.exe`, with the module and the offset where it happened. An error that Windows records with the code `0xc0000409` leaves no report of the app.
 - Go back to the previous version with its installer (it installs over the newer one), and mark the failing release as a pre-release on GitHub so nobody else installs it.
