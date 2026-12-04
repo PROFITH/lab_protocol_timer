@@ -21,10 +21,7 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
   final windowId = args.isEmpty ? 0 : int.tryParse(args[0]) ?? 0;
-  // Emergency mode: `lab_protocol_timer.exe sin-monitor` runs the session
-  // without the Research Monitor (no live Polar or video).
-  withoutMonitor = windowId == 0 && args.contains('sin-monitor');
-  // Registro en archivo antes de nada: un cierre en Windows no deja otro rastro.
+  // The log file first: an unexpected close on Windows leaves no other trace.
   await startAppLog(windowId);
   debugPrint('[MAIN] args=$args');
 
@@ -231,14 +228,7 @@ class _LabTimerAppState extends State<LabTimerApp> with WindowListener {
 ///
 /// [fresh] rebuilds a monitor left from an earlier evaluation; false only
 /// shows it and updates its devices, keeping what is linked.
-/// Set by the `sin-monitor` argument: the Research Monitor is never opened.
-bool withoutMonitor = false;
-
 Future<void> openResearchMonitorWindow(ProtocolConfiguration configuration, {bool fresh = true}) async {
-  if (withoutMonitor) {
-    debugPrint('[WINDOW] Modo sin Research Monitor: no se abre.');
-    return;
-  }
   final bridge = ResearchMonitorBridge.instance;
   try {
     bridge.setProtocolConfiguration(configuration);
