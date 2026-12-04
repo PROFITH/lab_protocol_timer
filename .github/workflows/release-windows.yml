@@ -75,6 +75,40 @@ jobs:
 
       - run: flutter build windows --release
 
+      # Debugging branch only: the self-test under cdb, with the call stacks
+      # of every thread at the first access violation.
+      - name: Crash stacks (cdb)
+        shell: pwsh
+        timeout-minutes: 12
+        continue-on-error: true
+        run: |
+          $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+          if (-not (Test-Path $cdb)) {
+            Write-Host 'cdb not found: installing the debugging tools'
+            choco install windows-sdk-10-version-2004-windbg -y --no-progress | Select-Object -Last 3
+          }
+          if (-not (Test-Path $cdb)) { $cdb = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits" -Recurse -Filter cdb.exe -ErrorAction SilentlyContinue | Where-Object { $_.FullName -like '*x64*' } | Select-Object -First 1).FullName }
+          Write-Host "cdb: $cdb"
+          $root = Split-Path (Split-Path (Get-Command flutter).Source)
+          $engine = (Get-Content "$root\bin\cache\engine.stamp").Trim()
+          Write-Host "engine: $engine"
+          New-Item -ItemType Directory -Force C:\flutter_sym | Out-Null
+          Invoke-WebRequest "https://storage.googleapis.com/flutter_infra_release/flutter/$engine/windows-x64-release/windows-x64-flutter.zip" -OutFile engine.zip
+          tar -xf engine.zip -C C:\flutter_sym flutter_windows.dll.pdb
+          Get-ChildItem C:\flutter_sym, build\windows\x64\runner\Release\*.pdb, build\windows\x64\plugins\*\Release\*.pdb -ErrorAction SilentlyContinue | Format-Table Name, Length
+          $pdbs = @(Get-ChildItem build\windows\x64 -Recurse -Filter *.pdb | ForEach-Object { $_.DirectoryName } | Sort-Object -Unique) -join ';'
+          $env:_NT_SYMBOL_PATH = "C:\flutter_sym;$pdbs;srv*C:\symcache*https://msdl.microsoft.com/download/symbols"
+          @'
+          sxe -c ".echo ==== AV (first chance) ====; .lastevent; r; .echo ==== STACK ====; kn 100; .echo ==== ALL THREADS ====; ~*kn 30; gn" -c2 ".echo ==== AV (second chance) ====; q" av
+          sxd -c2 ".echo ==== other exception (second chance) ====; .lastevent; kn 60; q" *
+          g
+          '@ -replace '(?m)^\s+', '' | Set-Content cdb_av.txt
+          $env:LPT_SELFTEST = '1'
+          $env:LPT_SELFTEST_SECONDS = '${{ inputs.flutter_version == '' && '6' || '30' }}'
+          & $cdb -g -G -cf cdb_av.txt build\windows\x64\runner\Release\lab_protocol_timer.exe 2>&1 | ForEach-Object { "$_" }
+          Write-Host "cdb exit: $LASTEXITCODE"
+          Get-ChildItem -Path $env:APPDATA -Recurse -Filter 'lpt_*.log' -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName | Select-Object -Last 15; Remove-Item $_.FullName }
+
       # Opens the Research Monitor as «Preparar sesión» does and keeps both
       # windows drawing for 30 s. It catches a build that does not start,
       # cannot open the monitor or closes while the two windows draw.
