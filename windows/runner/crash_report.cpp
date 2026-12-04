@@ -4,6 +4,7 @@
 
 #include <dbghelp.h>
 #include <shlobj.h>
+#include <stdio.h>
 
 namespace {
 
@@ -370,9 +371,8 @@ void PutTime(const SYSTEMTIME& now) {
   PutDecimal(now.wMilliseconds, 3);
 }
 
-// Writes what is in g_text at the end of a file, which is created if it is
-// not there.
-void WriteText(const wchar_t* path) {
+// Writes at the end of a file, which is created if it is not there.
+void WriteBytes(const wchar_t* path, const char* bytes, DWORD length) {
   // The log of the day is locked by the app for the instant of each line.
   for (int attempt = 0; attempt < 5; ++attempt) {
     HANDLE file = CreateFileW(
@@ -381,8 +381,7 @@ void WriteText(const wchar_t* path) {
         OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file != INVALID_HANDLE_VALUE) {
       DWORD written = 0;
-      const BOOL done = WriteFile(file, g_text, static_cast<DWORD>(g_length),
-                                  &written, nullptr);
+      const BOOL done = WriteFile(file, bytes, length, &written, nullptr);
       CloseHandle(file);
       if (done) {
         return;
@@ -390,6 +389,11 @@ void WriteText(const wchar_t* path) {
     }
     Sleep(2);
   }
+}
+
+// Writes what is in g_text.
+void WriteText(const wchar_t* path) {
+  WriteBytes(path, g_text, static_cast<DWORD>(g_length));
 }
 
 DWORD WINAPI WriteDump(LPVOID) {
@@ -668,4 +672,30 @@ void InstallCrashReporter() {
   }
   g_previous_filter = SetUnhandledExceptionFilter(OnUnhandledException);
   StartCrashTest();
+}
+
+const wchar_t* LogDirectory() {
+  return g_directory;
+}
+
+void LogNativeError(const char* text) {
+  if (g_directory[0] == 0) {
+    return;
+  }
+  SYSTEMTIME now;
+  GetLocalTime(&now);
+  wchar_t path[kPathLength];
+  StartPath(path, L"lpt_", now);
+  AppendWide(path, L".log");
+  // With buffers of its own: the report of a crash may be being written.
+  char line[512];
+  const int length = snprintf(
+      line, sizeof(line), "%04d-%02d-%02dT%02d:%02d:%02d.%03d [app] [ERROR] %s\n",
+      now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
+      now.wMilliseconds, text);
+  if (length <= 0) {
+    return;
+  }
+  const int limit = static_cast<int>(sizeof(line)) - 1;
+  WriteBytes(path, line, static_cast<DWORD>(length < limit ? length : limit));
 }

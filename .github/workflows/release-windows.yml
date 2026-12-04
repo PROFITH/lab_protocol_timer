@@ -174,6 +174,36 @@ jobs:
             }
           }
 
+      # A start that fails must be said, not silent: a copy of the app
+      # without its compiled Dart code writes why in the log and ends.
+      - name: Cannot start (the app says why and ends)
+        shell: pwsh
+        run: |
+          $broken = Join-Path $env:RUNNER_TEMP 'lpt_broken'
+          Copy-Item build/windows/x64/runner/Release $broken -Recurse
+          Remove-Item (Join-Path $broken 'data/app.so')
+          $logs = Join-Path $env:APPDATA 'com.example\training_timer\logs'
+          $said = 'No se pudo abrir la app'
+          $before = @(Select-String -Path (Join-Path $logs 'lpt_*.log') -Pattern $said -SimpleMatch -ErrorAction SilentlyContinue).Count
+          # As a self-test, which leaves out the message nobody would close.
+          $env:LPT_SELFTEST = '1'
+          $p = Start-Process -FilePath (Join-Path $broken 'lab_protocol_timer.exe') -PassThru
+          if (-not $p.WaitForExit(60000)) {
+            Stop-Process -Id $p.Id -Force
+            Write-Host '::error::The app without its Dart code neither opened nor ended'
+            exit 1
+          }
+          Write-Host ("Exit code: 0x{0:X8}" -f $p.ExitCode)
+          Get-ChildItem -Path $logs -Filter 'lpt_*.log' | ForEach-Object { Get-Content $_.FullName | Select-Object -Last 3 | ForEach-Object { Write-Host $_ } }
+          if ($p.ExitCode -ne 1) {
+            Write-Host '::error::The app without its Dart code did not end with exit code 1'
+            exit 1
+          }
+          if (@(Select-String -Path (Join-Path $logs 'lpt_*.log') -Pattern $said -SimpleMatch -ErrorAction SilentlyContinue).Count -le $before) {
+            Write-Host '::error::The log does not say that the app could not start'
+            exit 1
+          }
+
       - name: Symbols (published apart, never installed)
         shell: pwsh
         run: |

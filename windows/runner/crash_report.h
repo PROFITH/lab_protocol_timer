@@ -20,4 +20,13 @@
 // inside a window procedure called by Windows.
 void InstallCrashReporter();
 
+// The folder of the log and the reports. Empty before InstallCrashReporter()
+// and when the folder could not be created.
+const wchar_t* LogDirectory();
+
+// Writes a line in the log of the day, in the format of the app's own
+// (`<time> [app] [ERROR] <text>`), for what fails where Dart cannot say it.
+// `text` is UTF-8. It does nothing before InstallCrashReporter().
+void LogNativeError(const char* text);
+
 #endif  // RUNNER_CRASH_REPORT_H_

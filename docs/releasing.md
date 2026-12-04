@@ -32,7 +32,7 @@ With the environment variable `LPT_SELFTEST=1` the app opens the Research Monito
 
 Both windows drawing at once is what matters. The builds made with Flutter 3.50 close inside the graphics layer of the Flutter engine (ANGLE, `rx::StateManager11`) when the two windows draw at the same time, as when the monitor opens while the participant window is still changing. A first version of the self-test left the participant window still and passed with those builds; this one fails with Flutter 3.50.1 and passes with 3.47.9, on GitHub's own machines.
 
-After the self-test the workflow starts the app twice more, again as a self-test and with `LPT_CRASH_TEST` (`thread`, then `callback`), which makes it fail on purpose (after 5 s, or `LPT_CRASH_TEST_SECONDS`; the workflow waits until both windows are drawing), and checks that the crash report is written with its call stack and its dump.
+After the self-test the workflow starts the app twice more, again as a self-test and with `LPT_CRASH_TEST` (`thread`, then `callback`), which makes it fail on purpose (after 5 s, or `LPT_CRASH_TEST_SECONDS`; the workflow waits until both windows are drawing), and checks that the crash report is written with its call stack and its dump. Last, it starts a copy of the app without its compiled Dart code (`data/app.so`) and checks that it ends by itself with a line in the log that says why, instead of opening nothing in silence.
 
 It does not replace the check on a laboratory computer, which also tries the sensors, the camera and a whole session.
 

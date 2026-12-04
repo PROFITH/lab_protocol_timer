@@ -4,6 +4,7 @@
 
 #include <iostream>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "crash_report.h"
@@ -38,6 +39,21 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   Win32Window::Size size(1280, 720);
 
   if (!window.Create(L"Lab Protocol Timer", origin, size)) {
+    // Dart is not running, so nothing else would say why nothing opens.
+    LogNativeError(
+        "No se pudo abrir la app: el motor de Flutter no arranc\xc3\xb3 "
+        "(faltan archivos de la instalaci\xc3\xb3n o est\xc3\xa1n da\xc3\xb1"
+        "ados)");
+    // Without a message when nobody is there to close it (self-test).
+    if (::GetEnvironmentVariableW(L"LPT_SELFTEST", nullptr, 0) == 0) {
+      std::wstring message =
+          L"Lab Protocol Timer no se ha podido abrir.\n\n"
+          L"Vuelve a instalar la aplicaci\u00f3n. Si sigue sin abrirse, "
+          L"env\u00eda el registro de esta carpeta:\n";
+      message += LogDirectory();
+      ::MessageBoxW(nullptr, message.c_str(), L"Lab Protocol Timer",
+                    MB_OK | MB_ICONERROR);
+    }
     return EXIT_FAILURE;
   }
 
@@ -65,6 +81,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
         if (!window->Create(L"Lab Protocol Timer", origin, size)) {
           std::cerr << "[NATIVE] Failed to create secondary window"
                     << std::endl;
+          LogNativeError("No se pudo crear una segunda ventana de la app");
           return std::shared_ptr<FlutterWindow>();
         }
 
