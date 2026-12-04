@@ -12,7 +12,8 @@
 class FlutterWindow : public Win32Window {
  public:
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
-  explicit FlutterWindow(const flutter::DartProject& project);
+  explicit FlutterWindow(const flutter::DartProject& project,
+                         bool with_bluetooth = true);
   virtual ~FlutterWindow();
 
  protected:
@@ -25,6 +26,10 @@ class FlutterWindow : public Win32Window {
  private:
   // The project to run.
   flutter::DartProject project_;
+
+  // Only the Research Monitor uses Bluetooth: universal_ble keeps global
+  // state, so it is registered in one engine only.
+  bool with_bluetooth_;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
