@@ -978,9 +978,12 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
   Future<void> _prepare() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     if (!_participantsReady) return;
+    debugPrint('[SETUP] Preparar sesión: ${_participants.length} participante(s)');
     setState(() => _waitingRoom = true);
     await _loadCalibration();
+    debugPrint('[SETUP] Abriendo el Research Monitor...');
     await _openMonitor();
+    debugPrint('[SETUP] Research Monitor abierto');
     _startLivePoll();
   }
 

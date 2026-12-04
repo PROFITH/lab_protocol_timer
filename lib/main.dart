@@ -10,6 +10,7 @@ import 'session/session_controller.dart';
 import 'session/timer_page.dart';
 import 'setup/participant_setup_page.dart';
 import 'ui/app_theme.dart';
+import 'utils/app_log.dart';
 import 'windows/monitor_popout.dart';
 import 'windows/research_monitor_bridge.dart';
 import 'windows/research_monitor_window.dart';
@@ -18,9 +19,10 @@ import 'windows/theme_sync.dart';
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  debugPrint('[MAIN] args=$args');
-
   final windowId = args.isEmpty ? 0 : int.tryParse(args[0]) ?? 0;
+  // Registro en archivo antes de nada: un cierre en Windows no deja otro rastro.
+  await startAppLog(windowId);
+  debugPrint('[MAIN] args=$args');
 
   if (windowId == 0) {
     await MultiWindowManager.ensureInitialized(windowId);
