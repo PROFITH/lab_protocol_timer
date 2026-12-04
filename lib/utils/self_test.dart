@@ -23,6 +23,9 @@ import '../windows/research_monitor_bridge.dart';
 /// participant window still passed with them.
 bool get selfTestRequested => !kIsWeb && Platform.environment['LPT_SELFTEST'] == '1';
 
+/// How long both windows are kept drawing: 30 s, or `LPT_SELFTEST_SECONDS`.
+int get _seconds => int.tryParse(Platform.environment['LPT_SELFTEST_SECONDS'] ?? '') ?? 30;
+
 int _frames = 0;
 
 /// Counts the frames this window draws during the self-test and writes the
@@ -90,7 +93,7 @@ Future<void> runSelfTest({
   await open(configuration);
   debugPrint('[SELFTEST] Research Monitor abierto');
   var answered = false;
-  for (var i = 0; i < 30; i++) {
+  for (var i = 0; i < _seconds; i++) {
     final live = await LiveDeviceState.query(ResearchMonitorBridge.instance);
     answered = live != null;
     debugPrint('[SELFTEST] t=${i}s dispositivos=${live?.length}');
