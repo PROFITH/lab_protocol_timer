@@ -13,6 +13,8 @@ String? get appLogDirectory => _directory;
 
 /// Starts writing to `lpt_<date>.log` what goes through debugPrint and the
 /// uncaught errors, with the window ([windowId]) on each line. Kept 14 days.
+/// On Windows the runner adds a line there, and a report next to it, when
+/// the app closes because of an error outside Dart.
 ///
 /// A line is handed to Windows as soon as it is printed, so the last ones
 /// before an unexpected close of the app are in the file. It is not forced
@@ -156,12 +158,16 @@ class AppLogWriter {
 
 String _two(int n) => n.toString().padLeft(2, '0');
 
-/// Deletes the logs of [dir] older than 14 days at [now].
+/// Deletes the logs of [dir] older than 14 days at [now], and the crash
+/// reports the Windows runner leaves there (`lpt_crash_*`, see
+/// `windows/runner/crash_report.h`).
 void pruneAppLogs(Directory dir, DateTime now) {
   final limit = now.subtract(const Duration(days: 14));
   try {
     for (final f in dir.listSync().whereType<File>()) {
-      if (f.path.endsWith('.log') && f.lastModifiedSync().isBefore(limit)) f.deleteSync();
+      final name = f.path.split(Platform.pathSeparator).last;
+      final ours = name.endsWith('.log') || name.startsWith('lpt_crash_');
+      if (ours && f.lastModifiedSync().isBefore(limit)) f.deleteSync();
     }
   } catch (_) {}
 }

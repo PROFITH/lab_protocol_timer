@@ -13,8 +13,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag of the release (e.g. v1.5.4); created on this commit if it does not exist'
-        required: true
+        description: 'Tag of the pre-release (e.g. v1.5.4), created on this commit; empty: build and test only'
+        required: false
       flutter_version:
         description: 'Only to try another Flutter (e.g. 3.50.1); empty: the pinned version'
         required: false
@@ -41,8 +41,9 @@ jobs:
           flutter-version: ${{ inputs.flutter_version || env.FLUTTER_VERSION }}
           cache: true
 
-      # The packages of pubspec.lock, never newer ones.
-      - run: flutter pub get --enforce-lockfile
+      # The packages of pubspec.lock, never newer ones (another Flutter pins
+      # some of them differently, so a trial with it resolves them again).
+      - run: flutter pub get ${{ inputs.flutter_version == '' && '--enforce-lockfile' || '' }}
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
 
@@ -67,23 +68,22 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           flutter --version
 
-      - run: flutter pub get --enforce-lockfile
+      - run: flutter pub get ${{ inputs.flutter_version == '' && '--enforce-lockfile' || '' }}
 
       # Two windows append to one log file: checked with Windows' file locks.
       - run: flutter test test/app_log_test.dart
 
       - run: flutter build windows --release
 
-      # Opens the Research Monitor as «Preparar sesión» does and keeps it
-      # 30 s. It catches a build that does not start or cannot open the
-      # monitor. It does NOT catch the close of v1.4.3 to v1.5.3, which only
-      # happens on real computers: that is what the pre-release is for.
-      - name: Self-test (open the Research Monitor)
+      # Opens the Research Monitor as «Preparar sesión» does and keeps both
+      # windows drawing for 30 s. It catches a build that does not start,
+      # cannot open the monitor or closes while the two windows draw.
+      - name: Self-test (Research Monitor open, both windows drawing, clean exit)
         shell: pwsh
         run: |
           $env:LPT_SELFTEST = '1'
           $p = Start-Process -FilePath build/windows/x64/runner/Release/lab_protocol_timer.exe -PassThru
-          if (-not $p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; Write-Host 'TIMEOUT' }
+          if (-not $p.WaitForExit(150000)) { Stop-Process -Id $p.Id -Force; Write-Host 'TIMEOUT' }
           Write-Host "Exit code: $($p.ExitCode)"
           $lines = @(Get-ChildItem -Path $env:APPDATA -Recurse -Filter 'lpt_*.log' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName })
           $lines | ForEach-Object { Write-Host $_ }
@@ -92,11 +92,146 @@ jobs:
             Write-Host '::error::The self-test did not finish: the app or the Research Monitor closed'
             exit 1
           }
-          if (-not ($lines -match '\[w1\] \[MONITOR\]')) {
-            Write-Host '::error::The Research Monitor wrote nothing to the log shared with the main window'
+          foreach ($w in 'w0', 'w1') {
+            $frames = 0
+            foreach ($line in $lines) {
+              if ($line -match "\[${w}\] \[SELFTEST\] fotogramas=(\d+)") { $frames = [Math]::Max($frames, [int]$Matches[1]) }
+            }
+            Write-Host "Frames drawn by ${w}: $frames"
+            if ($frames -lt 30) {
+              Write-Host "::error::The window ${w} drew $frames frames during the self-test: both must be drawing"
+              exit 1
+            }
+          }
+          if ($lines -match 'no se cerr. sola') {
+            Write-Host '::error::The self-test passed, but the app did not close by itself'
             exit 1
           }
-          if ($p.ExitCode -ne 0) { Write-Host "::warning::The self-test passed, but the app ended with exit code $($p.ExitCode)" }
+          if ($p.ExitCode -ne 0) {
+            Write-Host "::error::The self-test passed, but the app ended with exit code $($p.ExitCode): it crashed while closing"
+            exit 1
+          }
+
+      - name: Crash report (the app fails on purpose)
+        shell: pwsh
+        run: |
+          $logs = Join-Path $env:APPDATA 'com.example\training_timer\logs'
+          # As a self-test and after 30 s, so that it fails with both windows
+          # drawing: the report must also be written with two engines running.
+          $env:LPT_SELFTEST = '1'
+          $env:LPT_SELFTEST_SECONDS = '120'
+          $env:LPT_CRASH_TEST_SECONDS = '30'
+          $opened = '[w1] [SELFTEST] fotogramas='
+          foreach ($mode in 'thread', 'callback') {
+            $before = @(Get-ChildItem -Path $logs -Filter 'lpt_crash_*.txt' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+            $drawn = @(Select-String -Path (Join-Path $logs 'lpt_*.log') -Pattern $opened -SimpleMatch -ErrorAction SilentlyContinue).Count
+            $env:LPT_CRASH_TEST = $mode
+            $p = Start-Process -FilePath build/windows/x64/runner/Release/lab_protocol_timer.exe -PassThru
+            if (-not $p.WaitForExit(90000)) {
+              Stop-Process -Id $p.Id -Force
+              Write-Host "::error::The app did not close after failing on purpose ($mode)"
+              exit 1
+            }
+            Write-Host ("== {0}: exit code 0x{1:X8}" -f $mode, $p.ExitCode)
+            $monitorFrames = 0
+            Select-String -Path (Join-Path $logs 'lpt_*.log') -Pattern $opened -SimpleMatch -ErrorAction SilentlyContinue | Select-Object -Skip $drawn | ForEach-Object {
+              if ($_.Line -match 'fotogramas=(\d+)') { $monitorFrames = [Math]::Max($monitorFrames, [int]$Matches[1]) }
+            }
+            Write-Host "Frames drawn by the Research Monitor before the failure: $monitorFrames"
+            if ($monitorFrames -lt 30) {
+              Write-Host "::error::The app failed before the Research Monitor was drawing ($mode)"
+              exit 1
+            }
+            $report = Get-ChildItem -Path $logs -Filter 'lpt_crash_*.txt' -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Name } | Select-Object -First 1
+            if (-not $report) {
+              Write-Host "::error::No crash report was written ($mode)"
+              exit 1
+            }
+            $text = @(Get-Content $report.FullName)
+            $text | ForEach-Object { Write-Host $_ }
+            $frames = @($text | Where-Object { $_ -match '^  \d\d ' })
+            if (-not ($text -match '^exception: 0xc0000005 at lab_protocol_timer\.exe\+0x')) {
+              Write-Host "::error::The crash report does not say where the app failed ($mode)"
+              exit 1
+            }
+            if ($frames.Count -lt 3) {
+              Write-Host "::error::The crash report has no call stack ($mode)"
+              exit 1
+            }
+            if ($mode -eq 'callback' -and -not ($frames -match 'user32\.dll\+0x')) {
+              Write-Host '::error::The call stack does not go through the window procedure'
+              exit 1
+            }
+            $dump = [IO.Path]::ChangeExtension($report.FullName, '.dmp')
+            if (-not (Test-Path $dump) -or (Get-Item $dump).Length -lt 20000) {
+              Write-Host "::error::No minidump was written ($mode)"
+              exit 1
+            }
+            Write-Host "Minidump: $((Get-Item $dump).Length) bytes"
+            if (-not (Select-String -Path (Join-Path $logs 'lpt_*.log') -Pattern $report.Name -SimpleMatch -Quiet)) {
+              Write-Host "::error::The log of the day does not name the crash report ($mode)"
+              exit 1
+            }
+          }
+
+      # A start that fails must be said, not silent: a copy of the app
+      # without its compiled Dart code writes why in the log and ends.
+      - name: Cannot start (the app says why and ends)
+        shell: pwsh
+        run: |
+          $broken = Join-Path $env:RUNNER_TEMP 'lpt_broken'
+          Copy-Item build/windows/x64/runner/Release $broken -Recurse
+          Remove-Item (Join-Path $broken 'data/app.so')
+          $logs = Join-Path $env:APPDATA 'com.example\training_timer\logs'
+          $said = 'No se pudo abrir la app'
+          $before = @(Select-String -Path (Join-Path $logs 'lpt_*.log') -Pattern $said -SimpleMatch -ErrorAction SilentlyContinue).Count
+          # As a self-test, which leaves out the message nobody would close.
+          $env:LPT_SELFTEST = '1'
+          $p = Start-Process -FilePath (Join-Path $broken 'lab_protocol_timer.exe') -PassThru
+          if (-not $p.WaitForExit(60000)) {
+            Stop-Process -Id $p.Id -Force
+            Write-Host '::error::The app without its Dart code neither opened nor ended'
+            exit 1
+          }
+          Write-Host ("Exit code: 0x{0:X8}" -f $p.ExitCode)
+          Get-ChildItem -Path $logs -Filter 'lpt_*.log' | ForEach-Object { Get-Content $_.FullName | Select-Object -Last 3 | ForEach-Object { Write-Host $_ } }
+          if ($p.ExitCode -ne 1) {
+            Write-Host '::error::The app without its Dart code did not end with exit code 1'
+            exit 1
+          }
+          if (@(Select-String -Path (Join-Path $logs 'lpt_*.log') -Pattern $said -SimpleMatch -ErrorAction SilentlyContinue).Count -le $before) {
+            Write-Host '::error::The log does not say that the app could not start'
+            exit 1
+          }
+
+      - name: Symbols (published apart, never installed)
+        shell: pwsh
+        run: |
+          $bundle = 'build/windows/x64/runner/Release'
+          New-Item -ItemType Directory -Force symbols | Out-Null
+          $pdbs = @(Get-ChildItem build/windows/x64 -Recurse -Filter *.pdb)
+          foreach ($binary in Get-ChildItem $bundle -File | Where-Object { $_.Extension -in '.exe', '.dll' }) {
+            $pdb = $pdbs | Where-Object { $_.BaseName -eq $binary.BaseName } | Select-Object -First 1
+            if ($pdb) { Copy-Item $pdb.FullName symbols/ }
+          }
+          Get-ChildItem $bundle -Recurse -Filter *.pdb | Remove-Item
+          if (-not (Test-Path symbols/lab_protocol_timer.pdb)) {
+            Write-Host '::error::The build left no symbols of the runner'
+            exit 1
+          }
+          $flutter = if ($env:FLUTTER_ROOT) { $env:FLUTTER_ROOT } else { Split-Path (Split-Path (Get-Command flutter).Source) }
+          $engine = 'unknown'
+          foreach ($file in 'bin/cache/engine.stamp', 'bin/internal/engine.version') {
+            $stamp = Join-Path $flutter $file
+            if (Test-Path $stamp) { $engine = (Get-Content $stamp -Raw).Trim(); break }
+          }
+          @(
+            "Symbols (PDB) of lab_protocol_timer ${{ steps.version.outputs.version }}: the runner and its plugins."
+            "Built with Flutter ${{ inputs.flutter_version || env.FLUTTER_VERSION }}, engine $engine."
+            "The symbols of flutter_windows.dll are those of that engine: see docs/releasing.md."
+          ) | Set-Content symbols/README.txt
+          Get-ChildItem symbols | ForEach-Object { Write-Host ("{0,12} {1}" -f $_.Length, $_.Name) }
+          Compress-Archive -Path symbols/* -DestinationPath "lab_protocol_timer_${{ steps.version.outputs.version }}_symbols.zip"
 
       - name: Portable zip
         shell: pwsh
@@ -117,11 +252,12 @@ jobs:
           name: lab_protocol_timer_${{ steps.version.outputs.version }}_windows
           path: |
             lab_protocol_timer_*_windows.zip
+            lab_protocol_timer_*_symbols.zip
             build/installer/*.exe
           retention-days: 30
 
   release:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
     needs: [test, windows]
     runs-on: ubuntu-latest
     env:
@@ -157,7 +293,7 @@ jobs:
           body: |
             **Pre-release: not yet tried on a laboratory computer. Do not install it for a session.** It becomes the latest release once it has been tried (`docs/releasing.md`).
 
-            See CHANGELOG.md. Install with lab_protocol_timer_setup_${{ env.VERSION }}.exe, or unzip the portable zip and run lab_protocol_timer.exe.
+            See CHANGELOG.md. Install with lab_protocol_timer_setup_${{ env.VERSION }}.exe, or unzip the portable zip (`_windows.zip`) and run lab_protocol_timer.exe. The `_symbols.zip` is not needed to use the app: it is for reading a crash report.
 
             Built with Flutter ${{ inputs.flutter_version || env.FLUTTER_VERSION }}.
           files: |

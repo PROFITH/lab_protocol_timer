@@ -101,7 +101,7 @@ void main() {
     expect(missing.existsSync(), isFalse);
   });
 
-  test('only the logs older than 14 days are deleted', () {
+  test('only the logs and crash reports older than 14 days are deleted', () {
     final now = DateTime(2026, 12, 4, 10);
     File named(String name, DateTime modified) {
       final f = File('${dir.path}${Platform.pathSeparator}$name')..writeAsStringSync('x');
@@ -112,11 +112,17 @@ void main() {
     final old = named('lpt_2026-11-01.log', now.subtract(const Duration(days: 33)));
     final recent = named('lpt_2026-12-01.log', now.subtract(const Duration(days: 3)));
     final other = named('notas.txt', now.subtract(const Duration(days: 90)));
+    final oldReport = named('lpt_crash_2026-11-01_101500_4321.txt', now.subtract(const Duration(days: 33)));
+    final oldDump = named('lpt_crash_2026-11-01_101500_4321.dmp', now.subtract(const Duration(days: 33)));
+    final recentDump = named('lpt_crash_2026-12-01_101500_4321.dmp', now.subtract(const Duration(days: 3)));
 
     pruneAppLogs(dir, now);
 
     expect(old.existsSync(), isFalse);
     expect(recent.existsSync(), isTrue);
     expect(other.existsSync(), isTrue);
+    expect(oldReport.existsSync(), isFalse);
+    expect(oldDump.existsSync(), isFalse);
+    expect(recentDump.existsSync(), isTrue);
   });
 }

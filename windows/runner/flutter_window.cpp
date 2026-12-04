@@ -7,7 +7,15 @@
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
-FlutterWindow::~FlutterWindow() {}
+FlutterWindow::~FlutterWindow() {
+  // The controller goes first and with the pointer already null, as in
+  // OnDestroy(). Windows sends messages to this window while the Flutter view
+  // is destroyed, and MessageHandler() must not hand them to a controller
+  // that is half destroyed: left to the member's own destructor, the pointer
+  // is still set while the controller is deleted, and the app crashed there
+  // (0xc0000005 in flutter_windows.dll, then 0xc000041d).
+  flutter_controller_ = nullptr;
+}
 
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
@@ -63,7 +71,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
   switch (message) {
     case WM_FONTCHANGE:
-      flutter_controller_->engine()->ReloadSystemFonts();
+      if (flutter_controller_) {
+        flutter_controller_->engine()->ReloadSystemFonts();
+      }
       break;
   }
 
