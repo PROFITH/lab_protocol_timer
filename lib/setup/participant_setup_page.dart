@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../calibration/calibration_page.dart';
 import '../calibration/calibration_store.dart';
+import '../app_version.dart';
 import '../config/default_protocol_configuration.dart';
 import '../models/protocol_configuration.dart';
 import '../windows/window_messages.dart';
@@ -2129,6 +2130,16 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
                 ),
               ),
               const Positioned(top: 8, right: 8, child: ThemeToggleButton()),
+              // Which build is running: asked every time something fails.
+              Positioned(
+                left: 12,
+                bottom: 8,
+                child: Text(
+                  'Versión $appVersionName',
+                  key: const Key('app_version'),
+                  style: TextStyle(color: context.pal.on38, fontSize: 11),
+                ),
+              ),
             ],
           ),
         ),

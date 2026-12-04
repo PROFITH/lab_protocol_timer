@@ -1,0 +1,43 @@
+# Releasing the Windows app
+
+On 4 December 2026 the app closed on every laboratory computer when the Research Monitor opened, on the morning of a session. Every release since v1.4.3 had been built with a newer Flutter than v1.4.2 (the workflow took «the latest stable»), none had been tried on a real computer before becoming the latest release, and the build GitHub makes does not show the failure. The rules below are there so that this cannot happen again.
+
+## The rules
+
+1. **A release is a pre-release until it has been tried on a laboratory computer.** `release-windows.yml` publishes every build as a pre-release. The latest release (what the laboratory installs) changes only through `promote-release.yml`, after the check below.
+2. **What is tried is what is installed.** A pre-release is promoted as it is, never rebuilt. If it fails, it stays a pre-release and the fix gets a new version number.
+3. **The tools are pinned.** Flutter is fixed in `release-windows.yml` (`FLUTTER_VERSION`) and the packages are those of `pubspec.lock` (`flutter pub get --enforce-lockfile`). A new Flutter is a change like any other: its own pull request, pre-release and check.
+4. **No new version on a session day.** Install a new version on the laboratory computers at least the day before, do the check, and keep the installer of the version that was in use (`lab_protocol_timer_setup_<version>.exe`) to go back with it.
+
+## Publishing a version
+
+1. In the pull request: raise `version:` in `pubspec.yaml` and `appVersion` in `lib/app_version.dart` (a test keeps them equal) and add the entry to `CHANGELOG.md`. The run of the pull request must be green: tests, Windows build and self-test.
+2. Publish the pre-release from the branch of the pull request: **Actions → Windows build and release → Run workflow**, choose the branch, tag `v<version>`. The tag is created on that commit.
+3. Do the check on a laboratory computer (below) with the installer of the pre-release.
+4. If it passes: merge the pull request, then **Actions → Promote a release to stable → Run workflow** with the tag and who tried it, where and what. The release becomes the latest one and the note is added to it.
+5. If it fails: do not merge or promote. Attach the log (below) to the issue; the next attempt is a new version.
+
+## The check on a laboratory computer
+
+With the sensors and the camera of a real session, on a computer of the laboratory (not a development computer):
+
+1. Install the pre-release and open the app. The start screen says the version at the bottom left.
+2. Choose the protocol of the next sessions, type a test participant and press **PREPARAR SESIÓN**. The Research Monitor must open and stay open, with its devices.
+3. Link the Polar sensors and open the camera in the monitor; start the session, let two activities pass, pause, resume and finish it. Check the participant's folder (video, Polar files, `session_events.csv`).
+4. Close the app and open it again.
+
+The self-test of the workflow (`LPT_SELFTEST=1`: opens the Research Monitor with RUN4HEALTH (base), keeps it 30 s and quits) only shows that the build starts and can open the monitor. It passed with the builds that closed on real computers, so it never replaces this check.
+
+## Raising Flutter
+
+1. Dispatch `release-windows.yml` on `main` with the tag `v<current version>-flutter<new>` and `flutter_version` set to the new one. This publishes a trial pre-release of the code already in use, built with the new Flutter.
+2. Do the check on a laboratory computer with it.
+3. Only if it passes: change `FLUTTER_VERSION` in a pull request and publish the next version as usual.
+
+Flutter 3.50.0 and 3.50.1 are known to fail (v1.4.3 to v1.5.3); 3.47.9 is the last one known to work.
+
+## When the app closes unexpectedly
+
+- The log is in `%APPDATA%\com.example\training_timer\logs\lpt_<date>.log` (paste that path in the address bar of the file explorer). Each line has the time and the window (`[w0]` participant window, `[w1]` Research Monitor); the first line of each start says the version. Logs are kept 14 days.
+- Windows keeps the crash in the Event Viewer: **Windows Logs → Application**, source «Application Error», `lab_protocol_timer.exe`. The module and the offset tell where it happened.
+- Go back to the previous version with its installer (it installs over the newer one), and mark the failing release as a pre-release on GitHub so nobody else installs it.

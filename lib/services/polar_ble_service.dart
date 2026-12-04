@@ -3897,9 +3897,13 @@ class PolarBleService {
 
     _hrValueSubscription = characteristic.onValueReceived.listen(
       (value) {
-        debugPrint(
-          '[POLAR DEBUG] HR CALLBACK RECIBIDO: ${value.length} bytes',
-        );
+        // Once a second for each sensor during the whole session: only
+        // with the frame traces on, so the log file keeps what matters.
+        if (debugPmdFrames) {
+          debugPrint(
+            '[POLAR DEBUG] HR CALLBACK RECIBIDO: ${value.length} bytes',
+          );
+        }
 
         _lastHrDataAt = DateTime.now();
         _parseHeartRateData(value);

@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.4] - 2026-12-04
+
+### Fixed
+
+- **The app closed when the Research Monitor opened (v1.4.3 to v1.5.3).** v1.4.2, built with Flutter 3.47.9, works; every release since was built with Flutter 3.50, which the release workflow took as the latest stable. The workflow now pins Flutter 3.47.9 and the packages of `pubspec.lock`. The changes tried in v1.5.2 (Impeller off) and v1.5.3 (Bluetooth in one engine, `sin-monitor` mode) did not fix it and are reverted: the Windows runner is that of v1.4.2. The `sin-monitor` mode is gone because it could not run a session, which is started and finished from the Research Monitor.
+
+### Added
+
+- **Log file.** `%APPDATA%\com.example\training_timer\logs\lpt_<date>.log` keeps what each window prints (`[w0]` participant window, `[w1]` Research Monitor) and the uncaught errors, for 14 days. A line is in the file as soon as it is printed, so the last ones before an unexpected close are there. It is made not to disturb a session: no forced write to the disk, at most 40 lines per second and 50 MB per day, and a log that fails is given up without an error.
+- **Version on the start screen** (bottom left) and in the first line the log writes at each start.
+
+### Changed
+
+- **Releases are pre-releases until tried on a laboratory computer.** The workflow runs the tests, builds with the pinned tools and publishes a pre-release; `promote-release.yml` makes it the latest release after the check of `docs/releasing.md`.
+
 ## [1.5.0] - 2026-11-12
 
 ### Added

@@ -22,17 +22,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
   flutter::DartProject project(L"data");
-  // Impeller (default on Windows since Flutter 3.50) crashes inside ANGLE
-  // when the second engine (Research Monitor) starts: use Skia.
-  project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  // The participant window has no Bluetooth: the Research Monitor has it.
-  FlutterWindow window(project, /*with_bluetooth=*/false);
+  FlutterWindow window(project);
 
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
@@ -53,8 +49,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   MultiWindowManagerPluginSetWindowCreatedCallback(
       [](std::vector<std::string> command_line_arguments) {
         flutter::DartProject project(L"data");
-        project.set_impeller_switch(
-            flutter::ImpellerSwitch::Disabled);
 
         project.set_dart_entrypoint_arguments(
             std::move(command_line_arguments));

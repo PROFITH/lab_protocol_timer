@@ -53,6 +53,8 @@ Ensure you have the [Flutter SDK](https://docs.flutter.dev/get-started/install) 
     flutter run --release
     ```
 
+The Windows installer and the portable zip of each version are in the [releases](https://github.com/PROFITH/lab_protocol_timer/releases). They are built on GitHub with a pinned Flutter and published as pre-releases until tried on a laboratory computer: see [docs/releasing.md](docs/releasing.md).
+
 ## REDCap Configuration
 
 REDCap is optional. On the start screen, **REDCap (opcional) → Conectar** asks for the API address (default `https://minerva.ugr.es/api/`, the address the UGR gives for its REDCap, which only accepts connections from the UGR network or its VPN) and the project's API token, tries them (**Probar conexión** shows the project title and its events) and keeps them on this computer. The same build works with any REDCap project: the visit list shows the events of the project the token belongs to (RUN4HEALTH's Day 0 and Day 8 until REDCap has answered once), and in a project without events the records go without `redcap_event_name`. **Quitar token** removes it.
