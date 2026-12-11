@@ -6,11 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:multi_window_manager/multi_window_manager.dart';
-import 'package:universal_ble/universal_ble.dart';
 import 'package:camera/camera.dart';
 
+import '../services/ble_scanner.dart';
+import '../services/ble_search_report.dart';
 import '../services/polar_ble_service.dart';
 import '../services/video_recording_service.dart';
+import '../setup/ble_search_view.dart';
 import '../session/csv_stream_writer.dart';
 import '../models/device_configuration.dart';
 import '../models/device_status.dart';
@@ -773,7 +775,7 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
     }
     unawaited(_videoLog?.close());
     for (final scan in _remoteScans.values) {
-      unawaited(scan.cancel());
+      scan.release();
     }
     MultiWindowManager.current.removeListener(this);
     _frameTicker.dispose();
@@ -1277,6 +1279,10 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
             await camera.service.dispose();
             camera.ready = false;
           }
+          for (final scan in _remoteScans.values) {
+            scan.release();
+          }
+          _remoteScans.clear();
           for (final device in _liveDevices.values) {
             await device.service.disconnect();
           }
@@ -1422,43 +1428,57 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
   // DIÁLOGO DE CONEXIÓN POLAR BLE
   // ===========================================================================
 
-  /// Words of the advertised name that identify each live device type.
-  static const _bleNameHints = {
-    'polar_h10': 'h10',
-    'verity_sense': 'sense',
-  };
+  /// Units linked to another device of the session.
+  Set<String> _takenBleIds(_LiveDevice device) => {
+        for (final other in _liveDevices.values)
+          if (other != device && other.service.connectedDeviceId != null) other.service.connectedDeviceId!,
+      };
 
-  /// How well a unit found fits [configuration]: 0 its serial is in the
-  /// name, 1 right type, 2 another Polar, 3 anything else.
-  static int _bleRank(DeviceConfiguration configuration, BleDevice d) {
-    final name = (d.name ?? '').toLowerCase();
-    final serial = configuration.serial?.toLowerCase();
-    final hint = _bleNameHints[configuration.type];
-    if (serial != null && serial.isNotEmpty && name.contains(serial)) return 0;
-    if (hint != null && name.contains(hint)) return 1;
-    if (name.contains('polar')) return 2;
-    return 3;
-  }
+  /// What the search dialog of [device] shows right now.
+  BleSearchReport _bleSearchReport(_LiveDevice device) => buildBleSearchReport(
+        configuration: device.configuration,
+        state: BleScanner.instance.state,
+        taken: _takenBleIds(device),
+        now: DateTime.now(),
+      );
 
-  /// Units found for [device], best first, without those linked to
-  /// another device of the session.
-  List<BleDevice> _bleCandidates(_LiveDevice device, Iterable<BleDevice> found) {
-    final taken = {
-      for (final other in _liveDevices.values)
-        if (other != device && other.service.connectedDeviceId != null) other.service.connectedDeviceId!,
-    };
-    return [
-      for (final d in found)
-        if (!taken.contains(d.deviceId)) d,
-    ]..sort((a, b) => _bleRank(device.configuration, a).compareTo(_bleRank(device.configuration, b)));
+  /// Links [device] to the unit [bleId] of the search and starts its
+  /// signals. Returns whether it connected and what to tell the evaluator.
+  Future<({bool ok, String message, bool partial})> _linkBleUnit(
+    _LiveDevice device,
+    String bleId, {
+    BleScanLease? lease,
+  }) async {
+    final ble = BleScanner.instance.find(bleId);
+    // The search of the dialog ends here; the connection pauses whatever
+    // search another dialog keeps open.
+    lease?.release();
+    if (ble == null) {
+      return (ok: false, message: 'Ya no se ve esa unidad: busca otra vez', partial: false);
+    }
+    final service = device.service;
+    final connected = await service.connectToDevice(ble);
+    final failed = connected ? await device.startConfiguredSignals() : const <String>[];
+    if (mounted) setState(() {});
+    final name = ble.name?.isNotEmpty == true ? ble.name! : ble.deviceId;
+    return (
+      ok: connected,
+      partial: connected && failed.isNotEmpty,
+      message: !connected
+          ? service.linkStatus.value.message
+          : failed.isEmpty
+              ? 'Conectado a $name'
+              : 'Conectado a $name, sin ${failed.join(', ')}'
+                  '${service.pmdProblem == null ? '' : '. ${service.pmdProblem}.'}',
+    );
   }
 
   // ---------------------------------------------------------------------------
   // Linking from the waiting room (main window)
   // ---------------------------------------------------------------------------
 
-  final Map<String, List<BleDevice>> _remoteScanFound = {};
-  final Map<String, StreamSubscription<List<BleDevice>>> _remoteScans = {};
+  /// Searches the waiting room has open, by device.
+  final Map<String, BleScanLease> _remoteScans = {};
 
   List<Map<String, dynamic>> _liveDevicesJson() => [
         for (final e in _liveDevices.entries)
@@ -1473,55 +1493,26 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
           },
       ];
 
-  Future<List<Map<String, dynamic>>> _remoteScan(String deviceId, String action) async {
+  Future<Map<String, dynamic>> _remoteScan(String deviceId, String action) async {
     final device = _liveDevices[deviceId];
-    if (device == null) return const [];
+    if (device == null) {
+      return const BleSearchReport(problem: 'El monitor no tiene ese dispositivo.').toJson();
+    }
     if (action == 'stop') {
-      await _remoteScans.remove(deviceId)?.cancel();
-      _remoteScanFound.remove(deviceId);
-      await device.service.stopScan();
-      return const [];
+      _remoteScans.remove(deviceId)?.release();
+      return const BleSearchReport().toJson();
     }
-    if (action == 'start' && !_remoteScans.containsKey(deviceId)) {
-      _remoteScanFound[deviceId] = const [];
-      _remoteScans[deviceId] = device.service.scanStream.listen((found) => _remoteScanFound[deviceId] = found);
-      unawaited(device.service.startScan());
-    }
-    return [
-      for (final d in _bleCandidates(device, _remoteScanFound[deviceId] ?? const []))
-        {
-          'id': d.deviceId,
-          'name': d.name?.isNotEmpty == true ? d.name : 'Dispositivo BLE (${d.deviceId})',
-          'match': _bleRank(device.configuration, d),
-        },
-    ];
+    // «results» also opens the search: a dialog that outlives a rebuilt
+    // monitor keeps working.
+    _remoteScans[deviceId] ??= BleScanner.instance.acquire('sala de espera · $deviceId');
+    return _bleSearchReport(device).toJson();
   }
 
   Future<Map<String, dynamic>> _remoteConnect(String deviceId, String bleId) async {
     final device = _liveDevices[deviceId];
     if (device == null) return {'ok': false, 'message': 'El monitor no tiene ese dispositivo'};
-    BleDevice? ble;
-    for (final d in _remoteScanFound[deviceId] ?? const <BleDevice>[]) {
-      if (d.deviceId == bleId) ble = d;
-    }
-    await _remoteScans.remove(deviceId)?.cancel();
-    _remoteScanFound.remove(deviceId);
-    await device.service.stopScan();
-    if (ble == null) return {'ok': false, 'message': 'Ya no se ve esa unidad: busca otra vez'};
-    final connected = await device.service.connectToDevice(ble);
-    final failed = connected ? await device.startConfiguredSignals() : const <String>[];
-    if (mounted) setState(() {});
-    final name = ble.name ?? ble.deviceId;
-    final service = device.service;
-    return {
-      'ok': connected,
-      'message': !connected
-          ? service.linkStatus.value.message
-          : failed.isEmpty
-              ? 'Conectado a $name'
-              : 'Conectado a $name, sin ${failed.join(', ')}'
-                  '${service.pmdProblem == null ? '' : '. ${service.pmdProblem}.'}',
-    };
+    final result = await _linkBleUnit(device, bleId, lease: _remoteScans.remove(deviceId));
+    return {'ok': result.ok, 'message': result.message};
   }
 
   void _showPolarConnectionDialog(String deviceId) {
@@ -1605,17 +1596,7 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
       return;
     }
 
-    // Devices already linked to another sensor of the session.
-    final taken = {
-      for (final other in _liveDevices.values)
-        if (other != device && other.service.connectedDeviceId != null)
-          other.service.connectedDeviceId!,
-    };
-    final hint = _bleNameHints[configuration.type];
-    final serial = configuration.serial?.toLowerCase();
-
-    service.startScan();
-
+    final lease = BleScanner.instance.acquire('monitor · $deviceId');
     var connecting = false;
 
     showDialog(
@@ -1637,109 +1618,34 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
                 ],
               ),
               content: SizedBox(
-                width: 420,
-                height: 320,
+                width: BleSearchView.contentSize.width,
+                height: BleSearchView.contentSize.height,
                 child: connecting
                     ? _buildPolarConnectingView(service)
-                    : StreamBuilder<List<BleDevice>>(
-                  stream: service.scanStream,
-                  builder: (context, snapshot) {
-                    // Devices of this type first; the serial (printed on
-                    // the sensor and part of its Bluetooth name) on top.
-                    int rank(BleDevice d) {
-                      final name = (d.name ?? '').toLowerCase();
-                      if (serial != null && serial.isNotEmpty && name.contains(serial)) return 0;
-                      if (hint != null && name.contains(hint)) return 1;
-                      if (name.contains('polar')) return 2;
-                      return 3;
-                    }
-
-                    final results = [
-                      for (final d in snapshot.data ?? const <BleDevice>[])
-                        if (!taken.contains(d.deviceId)) d,
-                    ]..sort((a, b) => rank(a).compareTo(rank(b)));
-                    if (results.isEmpty) {
-                      return Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CircularProgressIndicator(color: context.pal.accent),
-                            const SizedBox(height: 16),
-                            Text('Buscando dispositivos BLE...', style: TextStyle(color: context.pal.on54)),
-                          ],
-                        ),
-                      );
-                    }
-
-                    return ListView.builder(
-                      itemCount: results.length,
-                      itemBuilder: (context, index) {
-                        final bleDevice = results[index];
-                        final r = rank(bleDevice);
-                        final name = bleDevice.name?.isNotEmpty == true
-                            ? bleDevice.name!
-                            : 'Dispositivo BLE (${bleDevice.deviceId})';
-
-                        return ListTile(
-                          leading: Icon(
-                            r == 0 ? Icons.verified_rounded : Icons.favorite,
-                            color: r <= 1 ? context.pal.bad : context.pal.on24,
-                          ),
-                          title: Text(
-                            name,
-                            style: TextStyle(
-                              color: r <= 1 ? context.pal.on : context.pal.on54,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          subtitle: Text(
-                            r == 0 ? 'Coincide el número de serie' : bleDevice.deviceId,
-                            style: TextStyle(color: context.pal.on38, fontSize: 11),
-                          ),
-                          trailing: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: context.pal.accent,
-                              foregroundColor: context.pal.onAccent,
-                            ),
-                            onPressed: () async {
-                              setDialogState(() => connecting = true);
-                              await service.stopScan();
-                              final connected = await service.connectToDevice(bleDevice);
-                              final failed = connected
-                                  ? await device.startConfiguredSignals()
-                                  : const <String>[];
-                              if (dialogCtx.mounted) {
-                                Navigator.of(dialogCtx).pop();
-                              }
-                              if (mounted) {
-                                ScaffoldMessenger.of(this.context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      !connected
-                                          ? service.linkStatus.value.message
-                                          : failed.isEmpty
-                                              ? 'Conectado a $name'
-                                              : 'Conectado a $name, sin ${failed.join(', ')}'
-                                                  '${service.pmdProblem == null ? '' : '. ${service.pmdProblem}.'}',
-                                    ),
-                                    duration: Duration(seconds: connected && failed.isEmpty ? 4 : 12),
-                                    backgroundColor: !connected
-                                        ? Palette.current.bad
-                                        : failed.isEmpty
-                                            ? Palette.current.good
-                                            : Colors.orange,
-                                  ),
-                                );
-                                setState(() {});
-                              }
-                            },
-                            child: const Text('Vincular'),
-                          ),
-                        );
-                      },
-                    );
-                  },
-                ),
+                    : BleSearchLive(
+                        report: () => _bleSearchReport(device),
+                        onLink: (unit) async {
+                          setDialogState(() => connecting = true);
+                          final result = await _linkBleUnit(device, unit.id, lease: lease);
+                          if (dialogCtx.mounted) {
+                            Navigator.of(dialogCtx).pop();
+                          }
+                          if (mounted) {
+                            ScaffoldMessenger.of(this.context).showSnackBar(
+                              SnackBar(
+                                content: Text(result.message),
+                                duration: Duration(seconds: result.ok && !result.partial ? 4 : 12),
+                                backgroundColor: !result.ok
+                                    ? Palette.current.bad
+                                    : result.partial
+                                        ? Colors.orange
+                                        : Palette.current.good,
+                              ),
+                            );
+                            setState(() {});
+                          }
+                        },
+                      ),
               ),
               actions: [
                 if (connecting)
@@ -1752,10 +1658,7 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
                   )
                 else
                   TextButton(
-                    onPressed: () {
-                      service.stopScan();
-                      Navigator.of(dialogCtx).pop();
-                    },
+                    onPressed: () => Navigator.of(dialogCtx).pop(),
                     child: Text('Cerrar', style: TextStyle(color: context.pal.on54)),
                   ),
               ],
@@ -1763,7 +1666,8 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
           },
         );
       },
-    );
+      // However the dialog ends, its search ends with it.
+    ).whenComplete(lease.release);
   }
 
   Widget _buildPolarConnectingView(PolarBleService service) {

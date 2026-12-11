@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../services/ble_search_report.dart';
 import '../session/session_controller.dart';
 import '../ui/app_theme.dart';
 import '../windows/window_messages.dart';
+import 'ble_search_view.dart';
 
 /// How a live device (Polar) of the session is linked, as the Research
 /// Monitor tells the waiting room.
@@ -87,13 +89,17 @@ class _LiveConnectDialog extends StatefulWidget {
 }
 
 class _LiveConnectDialogState extends State<_LiveConnectDialog> {
-  List<Map<String, dynamic>> _found = const [];
+  BleSearchReport _report = const BleSearchReport();
   Timer? _poll;
   String? _connecting;
+
+  /// The monitor is searching for this dialog: it has to be told to stop.
+  bool _searching = false;
 
   @override
   void initState() {
     super.initState();
+    _searching = true;
     unawaited(_scan('start'));
     _poll = Timer.periodic(const Duration(milliseconds: 700), (_) => unawaited(_scan('results')));
   }
@@ -101,6 +107,11 @@ class _LiveConnectDialogState extends State<_LiveConnectDialog> {
   @override
   void dispose() {
     _poll?.cancel();
+    // Closed by something other than its buttons: the search of the monitor
+    // must not be left running.
+    if (_searching) {
+      unawaited(widget.monitor.send(WindowMessages.liveScan, {'device_id': widget.deviceId, 'action': 'stop'}));
+    }
     super.dispose();
   }
 
@@ -109,25 +120,25 @@ class _LiveConnectDialogState extends State<_LiveConnectDialog> {
       'device_id': widget.deviceId,
       'action': action,
     });
-    if (!mounted || _connecting != null || answer is! List) return;
-    setState(() => _found = [
-          for (final d in answer)
-            if (d is Map) Map<String, dynamic>.from(d),
-        ]);
+    if (!mounted || _connecting != null || (answer is! Map && answer is! List)) return;
+    setState(() => _report = BleSearchReport.fromJson(answer));
   }
 
   Future<void> _close() async {
     _poll?.cancel();
+    _searching = false;
     await widget.monitor.send(WindowMessages.liveScan, {'device_id': widget.deviceId, 'action': 'stop'});
     if (mounted) Navigator.of(context).pop();
   }
 
-  Future<void> _link(Map<String, dynamic> unit) async {
+  Future<void> _link(BleSearchEntry unit) async {
     _poll?.cancel();
-    setState(() => _connecting = unit['name']?.toString() ?? '');
+    // Linking ends the search of this dialog on the monitor's side.
+    _searching = false;
+    setState(() => _connecting = unit.name);
     final answer = await widget.monitor.send(WindowMessages.liveConnect, {
       'device_id': widget.deviceId,
-      'ble_id': unit['id'],
+      'ble_id': unit.id,
     });
     if (!mounted) return;
     final message = answer is Map ? answer['message']?.toString() : null;
@@ -137,7 +148,7 @@ class _LiveConnectDialogState extends State<_LiveConnectDialog> {
   @override
   Widget build(BuildContext context) {
     final pal = context.pal;
-    Widget body;
+    final Widget body;
     if (_connecting != null) {
       body = Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -148,39 +159,8 @@ class _LiveConnectDialogState extends State<_LiveConnectDialog> {
           Text('Puede tardar hasta un minuto.', style: TextStyle(color: pal.on38, fontSize: 12)),
         ]),
       );
-    } else if (_found.isEmpty) {
-      body = Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          CircularProgressIndicator(color: pal.accent),
-          const SizedBox(height: 16),
-          Text('Buscando dispositivos Bluetooth…', style: TextStyle(color: pal.on54)),
-        ]),
-      );
     } else {
-      body = ListView(
-        children: [
-          for (final unit in _found)
-            ListTile(
-              key: ValueKey('ble-${unit['id']}'),
-              leading: Icon(
-                unit['match'] == 0 ? Icons.verified_rounded : Icons.favorite,
-                color: (unit['match'] as num? ?? 3) <= 1 ? pal.bad : pal.on24,
-              ),
-              title: Text(
-                unit['name']?.toString() ?? '',
-                style: TextStyle(
-                  color: (unit['match'] as num? ?? 3) <= 1 ? pal.on : pal.on54,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              subtitle: Text(
-                unit['match'] == 0 ? 'Coincide el número de serie' : unit['id']?.toString() ?? '',
-                style: TextStyle(color: pal.on38, fontSize: 11),
-              ),
-              trailing: FilledButton(onPressed: () => _link(unit), child: const Text('Vincular')),
-            ),
-        ],
-      );
+      body = BleSearchView(report: _report, onLink: _link);
     }
     return AlertDialog(
       backgroundColor: pal.surface,
@@ -189,7 +169,11 @@ class _LiveConnectDialogState extends State<_LiveConnectDialog> {
         const SizedBox(width: 10),
         Expanded(child: Text('Conectar ${widget.title}')),
       ]),
-      content: SizedBox(width: 440, height: 320, child: body),
+      content: SizedBox(
+        width: BleSearchView.contentSize.width,
+        height: BleSearchView.contentSize.height,
+        child: body,
+      ),
       actions: [
         if (_connecting == null) TextButton(onPressed: _close, child: const Text('Cerrar')),
       ],
