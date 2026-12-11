@@ -26,12 +26,23 @@ class DeviceSessionAudio extends SessionAudio {
   final Map<SessionSound, AudioPlayer> _players = {};
   bool _ready = false;
 
+  /// All of them WAV: Windows plays it without any extra. The gongs were
+  /// OGG until v1.5.5, which the laboratory computer could not open (it
+  /// needs an extension of Windows that is not always there), so on
+  /// 11/12/2026 the session ran without them and nothing said so.
   static const _sources = {
     SessionSound.countdown: 'sounds/countdown.wav',
     SessionSound.go: 'sounds/go.wav',
     SessionSound.tick: 'sounds/tick.wav',
-    SessionSound.start: 'gong.ogg',
-    SessionSound.end: 'gong2.ogg',
+    SessionSound.start: 'sounds/gong.wav',
+    SessionSound.end: 'sounds/gong2.wav',
+  };
+
+  /// What sounds in place of a sound that could not be loaded: a beep is
+  /// better than silence.
+  static const _fallback = {
+    SessionSound.start: SessionSound.go,
+    SessionSound.end: SessionSound.go,
   };
 
   Future<void> _init() async {
@@ -82,7 +93,7 @@ class DeviceSessionAudio extends SessionAudio {
   void play(SessionSound sound) {
     unawaited(() async {
       try {
-        final player = _players[sound];
+        final player = _players[sound] ?? (_ready ? _players[_fallback[sound]] : null);
         if (player == null) {
           if (_ready) return;
           // Still loading: play it the slow way.

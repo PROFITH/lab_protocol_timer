@@ -101,6 +101,64 @@ void main() {
     expect(missing.existsSync(), isFalse);
   });
 
+  group('the part of the log a session keeps in its folder', () {
+    late File target;
+
+    setUp(() => target = File('${dir.path}${Platform.pathSeparator}session${Platform.pathSeparator}lpt_log_x.log'));
+
+    void log(String name, List<String> lines, {DateTime? modified}) {
+      final f = File('${dir.path}${Platform.pathSeparator}$name')..writeAsStringSync('${lines.join('\n')}\n');
+      if (modified != null) f.setLastModifiedSync(modified);
+    }
+
+    test('the lines of both windows from the start of the app on, with the rest of an error', () {
+      target.parent.createSync();
+      log('lpt_2026-12-11.log', [
+        '2026-12-11T09:00:01.000100 [w0] [LOG] Inicio (pid 100, versión 1.5.6+18)',
+        '2026-12-11T09:40:00.000100 [w1] [VIDEO] sesión de la mañana, otro participante',
+        '2026-12-11T17:50:40.500200 [w0] [LOG] Inicio (pid 12208, versión 1.5.6+18)',
+        '2026-12-11T19:20:59.100 [w1] [BLE SCAN] Búsqueda abierta por monitor · polar_h10',
+        '2026-12-11T19:21:10.000300 [w1] [ERROR] algo falló',
+        '#0      main (file:///x.dart:1:1)',
+        '#1      other (file:///y.dart:2:2)',
+        '2026-12-11T20:34:53.000400 [w0] [SESSION] guardada',
+      ]);
+      final copied = copyAppLogSince(DateTime(2026, 12, 11, 17, 50, 40), target, directory: dir.path);
+      expect(copied, 6);
+      final kept = target.readAsLinesSync();
+      expect(kept.first, contains('Inicio (pid 12208'));
+      expect(kept, contains('#1      other (file:///y.dart:2:2)'));
+      expect(kept.last, contains('[SESSION] guardada'));
+      expect(kept.join('\n'), isNot(contains('otro participante')));
+    });
+
+    test('a session that runs past midnight takes both days; crash reports and old files are left out', () {
+      target.parent.createSync();
+      log('lpt_2026-12-10.log', ['2026-12-10T10:00:00.000100 [w0] ayer'], modified: DateTime(2026, 12, 10, 11));
+      log('lpt_2026-12-11.log', [
+        '2026-12-11T23:50:00.000100 [w0] antes de medianoche',
+      ]);
+      log('lpt_2026-12-12.log', [
+        '2026-12-12T00:10:00.000100 [w1] después de medianoche',
+      ]);
+      log('lpt_crash_20261211_235959.txt', ['2026-12-11T23:59:59.000100 informe de cierre']);
+      final copied = copyAppLogSince(DateTime(2026, 12, 11, 23), target, directory: dir.path);
+      expect(copied, 2);
+      expect(target.readAsLinesSync().map((l) => l.split('] ').last), ['antes de medianoche', 'después de medianoche']);
+    });
+
+    test('nothing to copy leaves no file, and a folder that is not there does not throw', () {
+      target.parent.createSync();
+      log('lpt_2026-12-11.log', ['2026-12-11T09:00:01.000100 [w0] por la mañana']);
+      expect(copyAppLogSince(DateTime(2026, 12, 11, 18), target, directory: dir.path), 0);
+      expect(target.existsSync(), isFalse);
+      expect(copyAppLogSince(DateTime(2026, 12, 11), target, directory: '${dir.path}/no_existe'), 0);
+      // The session folder is gone: the copy is given up.
+      target.parent.deleteSync(recursive: true);
+      expect(copyAppLogSince(DateTime(2026, 12, 11), target, directory: dir.path), 0);
+    });
+  });
+
   test('only the logs and crash reports older than 14 days are deleted', () {
     final now = DateTime(2026, 12, 4, 10);
     File named(String name, DateTime modified) {

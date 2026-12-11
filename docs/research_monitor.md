@@ -24,6 +24,17 @@ serial. Without a sensor list it shows the Polar H10 and one camera.
 - **Live** (Polar H10, Polar Verity Sense): the gear button scans Bluetooth
   and links the device. The sensor whose name carries the serial of the
   setup goes first, then those of the same type. Connecting is optional.
+  - The search is one for the whole app (`lib/services/ble_scanner.dart`):
+    it runs while a search dialog is open, a connection of any sensor only
+    pauses it, and it starts again every 10 s, because the Windows plugin
+    passes on the first advertisement of each device and almost none after
+    it. It also lists the units Windows already holds connected (they do
+    not advertise). The dialog says what it sees («Buscando… 12 s · 9
+    dispositivos Bluetooth a la vista, 2 Polar»), recognises the unit of
+    the device sheet by its address before its name arrives (the first six
+    digits of a Polar serial number are the last three bytes of its
+    Bluetooth address), and after 8 s without it says what to check. Every
+    device seen goes to the log of the app (`[BLE SCAN]`).
   - H10: HR, RR, ACC (100 Hz since 1.4.1, ±8 G) and ECG (130 Hz).
   - Verity Sense: HR, ACC (52 Hz, ±8 G), raw PPG (55 Hz: three green
     channels and the ambient light, 22 bit), PPI (Polar's pulse-to-pulse
@@ -80,6 +91,26 @@ serial. Without a sensor list it shows the Polar H10 and one camera.
     hours of video fit on the disk.
   - The audio bitrate is left to the AAC encoder: camera_windows writes it as
     bytes per second, and the encoder only accepts 12000-24000.
+  - **A frozen image.** A camera can go on delivering the same picture (a
+    phone used as a webcam that froze): no error, and the file keeps
+    growing because its sound goes on. The vendored camera plugin counts
+    the preview images of each camera and whether each differs from the one
+    before (`frame_monitor.cpp`, a few thousand pixels of each image), and
+    the app reads it once a second (`lib/services/video_frame_watch.dart`).
+    After 10 s without change, or with fewer than 3 different images a
+    second over 20 s, the monitor shows it in red over the video and on the
+    camera, and the session log gets `video_frozen`; `video_moving` when it
+    has changed steadily for 5 s. The camera is not reopened by itself (it
+    does not wake a phone up); the retry button of the camera does it by
+    hand. The log of the app gets a line a minute while recording: images
+    received, how many were different, longest stop.
+  - **Check of each saved video.** `video_check` in the session log: how
+    long the image was stopped while recording, and what the file holds
+    according to its index (duration of picture and sound, images, longest
+    gap). What is wrong (image stopped, picture or sound shorter than the
+    recording, no sound, gaps, under 10 images a second) is shown in red in
+    the summary of the session. «Comprobar un vídeo grabado…» on the start
+    page checks any video already recorded.
 - **Offline sensors** (Axivity, ActiGraph, GENEActiv, Matrix, SENS,
   SensWear): listed only; they record on their own clock.
 
@@ -151,6 +182,12 @@ One `video_sync_session_<ts>.csv` for every video of every camera (last
 column `camera_id`), and the videos
 `video_session_<participants>_<camera>_<ts>.mp4`.
 
+`lpt_log_<ts>.log`: what the app logged while this session was prepared and
+run (from the start of the app, or from the session saved before it), both
+windows (`[w0]` participant, `[w1]` monitor). `session_manifest.json` says
+which build wrote the folder (`software`), and `session_state.json` too
+(`app_version`).
+
 The summary shown after «FINALIZAR Y GUARDAR» also lists what to do with
 the sensors before the participant leaves: download the offline ones and
 copy their files to the session folder; download those that stay on for the
@@ -198,3 +235,9 @@ switch in the phone app (Android 11+ also by zooming out; on iPhone 11+
 ultra-wide is a Pro feature). Choose the lens on the phone before opening
 the camera here. If the webcam app cannot use the ultra-wide lens, record
 on the phone itself at 0.6× and synchronise with the claps.
+
+A phone freezes the camera when it saves battery: keep its screen on and the
+webcam app in the foreground for the whole session, plugged in, with battery
+saving off for that app (DroidCam says so in its help: with the screen off
+the phone may freeze the app or the camera after a while). The monitor warns
+when the image stops changing, see «A frozen image» above.

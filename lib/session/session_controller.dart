@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../app_version.dart';
 import '../calibration/calibration_store.dart';
 import '../config/default_protocol_configuration.dart';
 import '../models/activity_battery.dart';
@@ -13,6 +14,7 @@ import '../models/sync_window.dart';
 import '../services/device_inventory.dart';
 import '../services/lab_redcap_service.dart';
 import '../services/redcap_resend.dart';
+import '../utils/app_log.dart';
 import '../windows/window_messages.dart';
 import 'csv_stream_writer.dart';
 import 'protocol_engine.dart';
@@ -1223,6 +1225,9 @@ class SessionController extends ChangeNotifier {
         'format': 'lab_protocol_timer.session_state',
         'version': 1,
         'saved_at_utc': DateTime.now().toUtc().toIso8601String(),
+        // Which build of the app ran the session: asked every time
+        // something fails.
+        'app_version': appVersion,
         'status': status ?? closing ?? engine.status.name,
         'session_id': sessionId,
         'file_stamp': store?.fileStamp,
@@ -1285,6 +1290,9 @@ class SessionController extends ChangeNotifier {
         participantId: participant?.participantId,
       ),
       'status': status,
+      // Which build of the app wrote this folder (an addition to the SAVES
+      // 1.1 list, like the ones below).
+      'software': {'name': 'lab_protocol_timer', 'version': appVersion},
       if (operators.isNotEmpty) 'operators': operators,
       if (operator != null) 'operator': operator,
       // Calibration of each sensor, by serial number; the times of each
@@ -1444,6 +1452,7 @@ class SessionController extends ChangeNotifier {
     final redcapError = await _sendRedcap();
     closing = 'saved';
     _saveState(status: 'finished');
+    _copyAppLog(s);
     await s.close();
     onActiveSessionChanged?.call(null);
 
@@ -1455,6 +1464,35 @@ class SessionController extends ChangeNotifier {
     _changed();
     await monitor.send(WindowMessages.sessionSaved, summary!.toJson());
     return summary;
+  }
+
+  /// When the log of the app was last copied into a session folder, in
+  /// this run of the app: the copy of the next session starts there.
+  static DateTime? _lastLogCopy;
+
+  /// Leaves in every folder of the session what the app logged while the
+  /// session was prepared and run (`lpt_log_<stamp>.log`): the search and
+  /// the links of the sensors, the camera, the errors. Without it, what
+  /// happened in a session that went wrong stays on the laboratory
+  /// computer (and only for 14 days).
+  void _copyAppLog(SessionStore s) {
+    try {
+      final started = appLogStartedAt;
+      if (started == null) return;
+      // A session resumed after the app closed began before this run.
+      final sessionStart = engine.sessionStartUtc?.toLocal();
+      var from = sessionStart != null && sessionStart.isBefore(started) ? sessionStart : started;
+      // The session before this one, in the same run, kept its own part.
+      final previous = _lastLogCopy;
+      if (previous != null && previous.isAfter(from)) from = previous;
+      var copied = 0;
+      for (final dir in s.directories) {
+        copied = copyAppLogSince(from, File('${dir.path}${Platform.pathSeparator}lpt_log_${s.fileStamp}.log'));
+      }
+      if (copied > 0) _lastLogCopy = DateTime.now();
+    } catch (e) {
+      debugPrint('[SESSION] No se pudo copiar el registro de la app: $e');
+    }
   }
 
   /// Every file left in the session folder, for the summary.
@@ -1616,6 +1654,7 @@ class SessionController extends ChangeNotifier {
     }
     _writeOutputs(status: 'cancelled');
     _saveState(status: 'cancelled');
+    _copyAppLog(s);
     await s.close();
     onActiveSessionChanged?.call(null);
 
