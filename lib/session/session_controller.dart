@@ -176,6 +176,10 @@ class SessionSummary {
   final double totalSeconds;
   final List<String> files;
   final bool videoSaved;
+
+  /// Videos that do not show what happened: the image was stopped while
+  /// recording, the file is shorter than the session or it has no sound.
+  final List<String> videoProblems;
   final String? redcapError;
   final bool redcapSkipped;
   final String? storeError;
@@ -191,6 +195,7 @@ class SessionSummary {
     required this.totalSeconds,
     required this.files,
     required this.videoSaved,
+    this.videoProblems = const [],
     this.redcapError,
     this.redcapSkipped = false,
     this.storeError,
@@ -207,6 +212,7 @@ class SessionSummary {
         'total_seconds': totalSeconds,
         'files': files,
         'video_saved': videoSaved,
+        if (videoProblems.isNotEmpty) 'video_problems': videoProblems,
         if (redcapError != null) 'redcap_error': redcapError,
         if (redcapSkipped) 'redcap_skipped': true,
         if (storeError != null) 'store_error': storeError,
@@ -582,6 +588,9 @@ class SessionController extends ChangeNotifier {
 
   /// Video files moved into the session folder.
   final List<String> _videoFiles = [];
+
+  /// What the monitor found wrong with the videos when it saved them.
+  final List<String> _videoProblems = [];
 
   /// The evaluator started the session with video: the monitor records
   /// (again after a restart).
@@ -1424,6 +1433,9 @@ class SessionController extends ChangeNotifier {
       }
       files.addAll([for (final f in reply['files'] as List? ?? const []) f.toString()]);
       cameras = (reply['cameras'] as num?)?.toInt() ?? cameras;
+      for (final problem in reply['video_problems'] as List? ?? const []) {
+        if (!_videoProblems.contains(problem.toString())) _videoProblems.add(problem.toString());
+      }
     }
 
     _writeOutputs(status: 'complete', files: files);
@@ -1478,6 +1490,7 @@ class SessionController extends ChangeNotifier {
       totalSeconds: end.difference(start).inMilliseconds / 1000,
       files: files,
       videoSaved: _videoFiles.isNotEmpty,
+      videoProblems: List.unmodifiable(_videoProblems),
       redcapError: redcapError,
       redcapSkipped: redcapSkipped,
       storeError: store?.lastError.value,

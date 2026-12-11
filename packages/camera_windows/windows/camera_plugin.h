@@ -96,6 +96,9 @@ class CameraPlugin : public flutter::Plugin,
   // lab_protocol_timer: "camera_windows/audio_inputs" channel.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       audio_inputs_channel_;
+  // lab_protocol_timer: "camera_windows/frame_monitor" channel.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      frame_monitor_channel_;
 
   friend class camera_windows::test::MockCameraPlugin;
 };

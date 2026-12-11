@@ -225,7 +225,9 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
 
     final camera = _cameras[deviceId];
     if (camera != null) {
-      if (camera.ready || camera.recovering) return null;
+      // A camera whose image is frozen can be opened again by hand (it
+      // closes the video recorded so far and starts another one).
+      if ((camera.ready && camera.service.imageFrozen.value == null) || camera.recovering) return null;
       if (camera.service.lastCamera == null) return null;
       return () => _retryCamera(deviceId);
     }
@@ -284,6 +286,32 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
     }
     _log('video_stalled', '$deviceId $stalled');
     if (!camera.recovering) _retryCamera(deviceId, automatic: true);
+  }
+
+  /// What to look at when the image of a camera stops.
+  static const _frozenImageAdvice =
+      'El vídeo se graba igual de parado. Si la cámara es un móvil (DroidCam), míralo: pantalla encendida y la '
+      'app abierta en primer plano.';
+
+  /// The image a camera delivers has stopped changing, or moves again. The
+  /// camera gives no error (Windows repeats the last picture of a phone
+  /// that froze) and opening it again does not wake the phone up, so the
+  /// evaluator is told at once and it goes into the session log.
+  void _onImageFrozen(String deviceId) {
+    final camera = _cameras[deviceId];
+    if (camera == null || !mounted) return;
+    final problem = camera.service.imageFrozen.value;
+    // The words change every second (how long it has been stopped).
+    setState(() {});
+    if ((problem != null) == camera.frozenTold) return;
+    camera.frozenTold = problem != null;
+    if (problem != null) {
+      _log('video_frozen', '$deviceId $problem');
+      _snack('${camera.configuration.deviceName}: $problem. $_frozenImageAdvice', error: true);
+    } else {
+      _log('video_moving', deviceId);
+      _snack('${camera.configuration.deviceName}: la imagen vuelve a moverse.');
+    }
   }
 
   Future<void> _retryCamera(String deviceId, {bool automatic = false}) async {
@@ -526,6 +554,7 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
       final camera = _CameraDevice(configuration);
       camera.service.cameraError.addListener(() => _onCameraError(id));
       camera.service.recordingStalled.addListener(() => _onVideoStalled(id));
+      camera.service.imageFrozen.addListener(() => _onImageFrozen(id));
       _cameras[id] = camera;
     });
 
@@ -1030,7 +1059,10 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
       log.add(entry.toCsvRow());
       unawaited(log.flush());
     }
-    _log('video_saved', '${entry.cameraId} ${entry.filePath.split(RegExp(r'[\\/]')).last}');
+    final name = entry.filePath.split(RegExp(r'[\\/]')).last;
+    _log('video_saved', '${entry.cameraId} $name');
+    // What the image did while it was recorded and what the file holds.
+    if (entry.checkSummary case final check?) _log('video_check', '${entry.cameraId} $name: $check');
   }
 
   /// Stops the cameras (the videos stay in the session folder) and closes
@@ -1054,6 +1086,14 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
         _log('video_stop_failed', recording[i].configuration.deviceId);
       }
     }
+    // Videos of this session that do not show what happened (the image was
+    // stopped, the file is short or has no sound), for the summary.
+    final videoProblems = [
+      for (final camera in _cameras.values)
+        for (final log in camera.service.recordedVideoLogs)
+          if (_session.sessionDir != null && log.filePath.startsWith(_session.sessionDir!))
+            for (final problem in log.problems) '${camera.configuration.deviceName}: $problem',
+    ];
     final files = <String>[];
     for (final polar in _polarFiles.values) {
       files.addAll(await polar.stop());
@@ -1080,6 +1120,7 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
       'video_files': videoFiles,
       'files': files,
       'cameras': _cameras.values.where((c) => c.service.recordedVideoLogs.isNotEmpty).length,
+      if (videoProblems.isNotEmpty) 'video_problems': videoProblems,
     };
   }
 
@@ -1784,14 +1825,19 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
             statusMessage: camera.recovering
                 ? 'Recuperando cámara...'
                 : camera.service.recordingStalled.value ??
-                    (camera.ready ? null : camera.service.cameraError.value),
+                    (camera.ready
+                        ? (camera.service.imageFrozen.value == null
+                            ? null
+                            : '${camera.service.imageFrozen.value}. $_frozenImageAdvice')
+                        : camera.service.cameraError.value),
             sensors: [
               if (device.hasSensor('video'))
                 SensorStatus(
                   id: 'video',
                   name: camera.service.audioUnavailable ? 'Vídeo (sin audio)' : 'Vídeo + audio',
                   icon: Icons.videocam_rounded,
-                  status: camera.service.recordingStalled.value != null
+                  status: camera.service.recordingStalled.value != null ||
+                          (camera.ready && camera.service.imageFrozen.value != null)
                       ? SensorAcquisitionStatus.error
                       : camera.service.isRecording
                       ? SensorAcquisitionStatus.acquiring
@@ -2499,6 +2545,44 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
                       ),
                     ),
                   ),
+                if (camera.service.imageFrozen.value case final problem?)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: Container(
+                      key: Key('video-frozen-${slot.deviceId}'),
+                      color: context.pal.bad,
+                      padding: const EdgeInsets.fromLTRB(12, 8, 56, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.warning_amber_rounded, color: Colors.white, size: 18),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  problem,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          const Text(
+                            _frozenImageAdvice,
+                            style: TextStyle(color: Colors.white, fontSize: 11, height: 1.25),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 // Video cannot go to another window (the camera preview
                 // belongs to this one), but it can take the whole area.
                 Positioned(
@@ -3120,6 +3204,9 @@ class _CameraDevice {
 
   /// True while the camera is being reopened after an error or a retry.
   bool recovering = false;
+
+  /// The evaluator has been told that its image is frozen.
+  bool frozenTold = false;
 
   _CameraDevice(this.configuration)
       : service = VideoRecordingService(cameraId: configuration.deviceId);

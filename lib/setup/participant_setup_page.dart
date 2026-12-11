@@ -23,6 +23,7 @@ import '../services/phone_records_import.dart';
 import '../services/protocol_library.dart';
 import '../services/redcap_connection.dart';
 import '../services/redcap_resend.dart';
+import '../services/video_file_check.dart';
 import '../session/session_controller.dart';
 import '../session/session_store.dart';
 import 'protocol_editor_page.dart';
@@ -206,6 +207,9 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
 
   /// While the phones' files go to REDCap: which one (e.g. «2 de 5»).
   String? _sendingPhone;
+
+  /// True while a saved video is being checked.
+  bool _checkingVideo = false;
 
   /// Protocol and sensors of the session (null: numbered activities).
   ActivityBattery? _battery;
@@ -719,6 +723,45 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
           child: SingleChildScrollView(child: SelectableText(summary.message)),
         ),
         actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cerrar')),
+        ],
+      ),
+    );
+  }
+
+  /// Reads what a saved video holds (how long its picture and its sound
+  /// last, how many images, what they take minute by minute) without
+  /// playing it and without taking it out of this computer.
+  Future<void> _checkSavedVideo() async {
+    const typeGroup = XTypeGroup(label: 'Vídeo MP4', extensions: ['mp4']);
+    final file = await openFile(acceptedTypeGroups: [typeGroup], initialDirectory: _dataRoot);
+    if (file == null || !mounted) return;
+    setState(() => _checkingVideo = true);
+    final check = await VideoFileCheck.run(file.path);
+    if (!mounted) return;
+    setState(() => _checkingVideo = false);
+    final report = '${check.report}\n\nLab Protocol Timer $appVersionName';
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: _card,
+        title: const Text('Comprobación del vídeo'),
+        content: SizedBox(
+          width: 680,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              report,
+              key: const ValueKey('video_check_report'),
+              style: const TextStyle(fontFamily: 'Consolas', fontSize: 13, height: 1.35),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () => Clipboard.setData(ClipboardData(text: report)),
+            icon: const Icon(Icons.copy_rounded, size: 18),
+            label: const Text('Copiar'),
+          ),
           TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cerrar')),
         ],
       ),
@@ -2120,6 +2163,20 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
                                       label: Text(_sendingPhone == null
                                           ? 'Enviar a REDCap los registros del móvil (healthy_tracker)…'
                                           : 'Enviando los registros del móvil${_sendingPhone!.isEmpty ? '' : ' ($_sendingPhone)'}…'),
+                                    ),
+                                  ),
+                                ),
+                                Center(
+                                  child: Tooltip(
+                                    message: 'Elige un vídeo de una sesión (video_….mp4): dice cuánto duran su imagen y su '
+                                        'sonido, cuántas imágenes tiene y lo que ocupa minuto a minuto. No lo abre ni lo '
+                                        'saca de este ordenador.',
+                                    child: TextButton.icon(
+                                      key: const ValueKey('check_video'),
+                                      onPressed: _checkingVideo ? null : _checkSavedVideo,
+                                      style: TextButton.styleFrom(foregroundColor: context.pal.on60),
+                                      icon: const Icon(Icons.movie_filter_outlined, size: 18),
+                                      label: Text(_checkingVideo ? 'Comprobando el vídeo…' : 'Comprobar un vídeo grabado…'),
                                     ),
                                   ),
                                 ),
