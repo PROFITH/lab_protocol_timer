@@ -19,6 +19,9 @@ class LiveDeviceState {
     this.message = '',
     this.name,
     this.hr = 0,
+    this.missing = const [],
+    this.problem,
+    this.pairing,
   });
 
   final String deviceId;
@@ -32,7 +35,23 @@ class LiveDeviceState {
   final String? name;
   final int hr;
 
+  /// Signals of a connected device that should be arriving and are not
+  /// («ACC», «PPG»).
+  final List<String> missing;
+
+  /// Why they are not, in words for the evaluator; null when the monitor
+  /// does not know.
+  final String? problem;
+
+  /// `notPaired`, `refused` or `refusedGaveUp` while Windows holds those
+  /// signals back until the sensor is paired; null otherwise.
+  final String? pairing;
+
   bool get connected => state == 'connected';
+
+  /// Connected and sending everything its sheet lists. A Verity Sense that
+  /// Windows has not paired is connected and gives only its heart rate.
+  bool get ready => connected && missing.isEmpty;
   bool get busy => const {'connecting', 'pairing', 'configuring', 'reconnecting'}.contains(state);
 
   static LiveDeviceState? fromJson(Object? json) {
@@ -48,6 +67,12 @@ class LiveDeviceState {
       message: json['message']?.toString() ?? '',
       name: json['name']?.toString(),
       hr: (json['hr'] as num?)?.toInt() ?? 0,
+      missing: [
+        if (json['missing'] case final List list)
+          for (final signal in list) signal.toString(),
+      ],
+      problem: json['problem']?.toString(),
+      pairing: json['pairing']?.toString(),
     );
   }
 

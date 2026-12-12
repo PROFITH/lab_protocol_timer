@@ -35,6 +35,25 @@ serial. Without a sensor list it shows the Polar H10 and one camera.
     digits of a Polar serial number are the last three bytes of its
     Bluetooth address), and after 8 s without it says what to check. Every
     device seen goes to the log of the app (`[BLE SCAN]`).
+  - Pairing: the signals of the Polar data service (all but the heart rate
+    and the RR intervals) need the sensor paired with Windows. The app does
+    not pair it (the pairing dialog that Windows 11 opens for an app never
+    completed with the Verity Sense, 20/10/2026): it connects, the sensor
+    asks Windows to be paired and Windows shows a prompt («Permitir») as a
+    notification. Until it is paired the sensor stays connected with its
+    heart rate and is not ready: the waiting room and the device panel show
+    a box («Solo llega el pulso…») with what happens and what to do, for as
+    long as it lasts. The box opens the Bluetooth settings of Windows
+    («Agregar dispositivo» pairs it by hand), connects again («Reintentar»)
+    and, when Windows holds a pairing that the sensor turns down, removes it
+    («Olvidar emparejamiento»; the app never removes one by itself). The app
+    asks Windows whether the sensor is paired every 3 s (every 15 s after
+    five minutes) and then connects again, which starts the other signals.
+    A pairing the sensor turns down is tried again 12 times in about four
+    minutes, each time later, and then left alone. Windows only connects to
+    a sensor it has paired or has just heard: before connecting again to one
+    that is not paired, the search runs until it is heard (8 s at most). All
+    of it goes to the log of the app (`[POLAR EVENT]`).
   - H10: HR, RR, ACC (100 Hz since 1.4.1, ±8 G) and ECG (130 Hz).
   - Verity Sense: HR, ACC (52 Hz, ±8 G), raw PPG (55 Hz: three green
     channels and the ambient light, 22 bit), PPI (Polar's pulse-to-pulse

@@ -13,6 +13,7 @@ import '../services/ble_search_report.dart';
 import '../services/polar_ble_service.dart';
 import '../services/video_recording_service.dart';
 import '../setup/ble_search_view.dart';
+import '../setup/link_problem_box.dart';
 import '../session/csv_stream_writer.dart';
 import '../models/device_configuration.dart';
 import '../models/device_status.dart';
@@ -27,6 +28,7 @@ import 'window_messages.dart';
 import 'monitor_popout.dart';
 import 'sensor_chart_card.dart';
 import '../ui/app_theme.dart';
+import '../utils/system_open.dart';
 
 
 /// Keeps one monitor window for the whole run of the app.
@@ -212,7 +214,13 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
       final service = live.service;
       final state = service.linkStatus.value.state;
       if (!service.hasLastDevice) return null;
-      if (service.isConnected && state != PolarLinkState.reconnecting) {
+      // Connected with every signal: nothing to retry. Without some of
+      // them (with heart rate only, while Windows holds the rest back),
+      // connecting again is what brings them.
+      if (service.isConnected &&
+          state != PolarLinkState.reconnecting &&
+          service.pairingProblem == null &&
+          _missingSignals(live).isEmpty) {
         return null;
       }
       if (state == PolarLinkState.connecting ||
@@ -235,16 +243,13 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
     return null;
   }
 
-  Future<void> _retryPolar(String deviceId) async {
+  Future<void> _retryPolar(String deviceId, {bool forget = false}) async {
     final device = _liveDevices[deviceId];
     if (device == null) return;
 
-    final ok = await device.service.retryConnection(
-      configuration: device.configuration,
-    );
+    final ok = await _retryLive(device, forget: forget);
 
     if (!mounted) return;
-    setState(() {});
 
     if (!ok) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1255,6 +1260,9 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
         if (mounted) setState(() {});
         return true;
 
+      case WindowMessages.liveRetry:
+        return _remoteRetry(args['device_id']?.toString() ?? '', forget: args['action'] == 'forget');
+
       case WindowMessages.sessionSnapshot:
         if (arguments is Map) _onSnapshot(arguments);
         return true;
@@ -1527,12 +1535,58 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
             'device_id': e.key,
             'sensor_id': e.value.configuration.sensorId,
             'participant_id': e.value.configuration.participantId,
-            'state': e.value.service.linkStatus.value.state.name,
-            'message': e.value.service.linkStatus.value.message,
+            // Linked a moment ago and starting its signals: not done yet.
+            'state': e.value.starting
+                ? PolarLinkState.configuring.name
+                : e.value.service.linkStatus.value.state.name,
+            'message': e.value.starting ? 'Iniciando las señales...' : e.value.service.linkStatus.value.message,
             'name': e.value.service.connectedDeviceName,
             'hr': e.value.service.currentHeartRate,
+            'missing': _missingSignals(e.value),
+            if (e.value.service.isConnected && e.value.service.pmdProblem != null) ...{
+              'problem': e.value.service.pmdProblem,
+              'pairing': e.value.service.pairingProblem?.name,
+            },
           },
       ];
+
+  /// The signals of [device] that should be arriving and are not: those of
+  /// its sheet that a connected sensor is not sending.
+  static List<String> _missingSignals(_LiveDevice device) {
+    final service = device.service;
+    final state = service.linkStatus.value.state;
+    if (!service.isConnected || state == PolarLinkState.reconnecting || device.starting) return const [];
+    return [
+      for (final sensor in _sensorLabels.keys)
+        if (device.configuration.hasSensor(sensor) && !_streaming(service, sensor)) _sensorLabels[sensor]!.$1,
+    ];
+  }
+
+  /// Connects [deviceId] again from the waiting room, after removing the
+  /// pairing Windows holds of it when [forget].
+  Future<Map<String, dynamic>> _remoteRetry(String deviceId, {required bool forget}) async {
+    final device = _liveDevices[deviceId];
+    if (device == null) return {'ok': false, 'message': 'El monitor no tiene ese dispositivo'};
+    final ok = await _retryLive(device, forget: forget);
+    final service = device.service;
+    return {
+      'ok': ok,
+      'message': !ok
+          ? service.linkStatus.value.message
+          : service.pmdProblem == null
+              ? 'Conectado a ${service.connectedDeviceName ?? 'el sensor'}'
+              : '${service.pmdProblem}.',
+    };
+  }
+
+  Future<bool> _retryLive(_LiveDevice device, {bool forget = false}) async {
+    final service = device.service;
+    final ok = forget
+        ? await service.forgetPairingAndReconnect(configuration: device.configuration)
+        : await service.retryConnection(configuration: device.configuration);
+    if (mounted) setState(() {});
+    return ok;
+  }
 
   Future<Map<String, dynamic>> _remoteScan(String deviceId, String action) async {
     final device = _liveDevices[deviceId];
@@ -1792,8 +1846,14 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
       final percent = 100 * entry.value.lost / total;
       parts.add('${entry.key.toUpperCase()}: ${percent < 1 ? '<1' : percent.round()} % de paquetes perdidos');
     }
-    if (parts.isEmpty) return null;
-    return '${parts.join(' · ')}. Puede ser interferencia: vídeo por wifi u otras bandas cerca del ordenador.';
+    final link = parts.isEmpty
+        ? null
+        : '${parts.join(' · ')}. Puede ser interferencia: vídeo por wifi u otras bandas cerca del ordenador.';
+    // Only its heart rate arrives: said for as long as it lasts, not in a
+    // message that goes away.
+    final pairing = service.pmdProblem;
+    if (pairing == null) return link;
+    return link == null ? '$pairing.' : '$pairing. $link';
   }
 
   List<DeviceStatus> get _deviceStatuses {
@@ -2077,16 +2137,14 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
       final service = live.service;
       final state = service.linkStatus.value.state;
       final connected = service.isConnected && state != PolarLinkState.reconnecting;
-      final missing = [
-        for (final sensor in _sensorLabels.keys)
-          if (device.hasSensor(sensor) && connected && !_streaming(service, sensor)) _sensorLabels[sensor]!.$1,
-      ];
+      final missing = _missingSignals(live);
       final hr = service.currentHeartRate;
       final (String detail, Color color) = switch (state) {
-        _ when connected && missing.isEmpty => (
+        _ when connected && missing.isEmpty && !live.starting => (
             [if (hr > 0) '$hr lpm' else 'Conectado', if (device.hasSensor('acc')) 'ACC'].join(' · '),
             context.pal.good,
           ),
+        _ when connected && live.starting => ('Iniciando señales...', context.pal.orange),
         _ when connected => ('Sin ${missing.join(', ')}', context.pal.orange),
         PolarLinkState.reconnecting => ('Reconectando...', context.pal.orange),
         PolarLinkState.connecting || PolarLinkState.pairing || PolarLinkState.configuring =>
@@ -2670,15 +2728,24 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
         itemCount: _deviceStatuses.length,
         separatorBuilder: (_, __) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
+          final id = _deviceStatuses[index].id;
+          // Only while the sensor is connected: while it connects again the
+          // card says that, and there is nothing to press.
+          final service = _liveDevices[id]?.service;
+          final pairing = service != null && service.linkStatus.value.state == PolarLinkState.connected
+              ? service.pairingProblem
+              : null;
           return _DeviceStatusCard(
             device: _deviceStatuses[index],
             onSensorTap: _handleSensorTap,
-            onDeviceAction: _deviceActionForDevice(
-              _deviceStatuses[index].id,
-            ),
-            onRetry: _retryActionForDevice(
-              _deviceStatuses[index].id,
-            ),
+            onDeviceAction: _deviceActionForDevice(id),
+            onRetry: _retryActionForDevice(id),
+            // A sensor Windows has not paired, or whose pairing the sensor
+            // turns down: what to do is one press away.
+            onOpenBluetooth: pairing == null ? null : () => unawaited(openWindowsBluetoothSettings()),
+            onForgetPairing: pairing == null || pairing == PmdPairingProblem.notPaired
+                ? null
+                : () => unawaited(_retryPolar(id, forget: true)),
           );
         },
       ),
@@ -2902,11 +2969,18 @@ class _DeviceStatusCard extends StatelessWidget {
   final VoidCallback? onDeviceAction;
   final VoidCallback? onRetry;
 
+  /// Set while Windows holds back the signals of the sensor for lack of a
+  /// pairing that works: the status message becomes a box with what to do.
+  final VoidCallback? onOpenBluetooth;
+  final VoidCallback? onForgetPairing;
+
   const _DeviceStatusCard({
     required this.device,
     required this.onSensorTap,
     this.onDeviceAction,
     this.onRetry,
+    this.onOpenBluetooth,
+    this.onForgetPairing,
   });
 
   @override
@@ -2958,7 +3032,17 @@ class _DeviceStatusCard extends StatelessWidget {
                   style: TextStyle(fontSize: 12, color: context.pal.on54),
                 ),
               ),
-            if (device.statusMessage != null)
+            if (device.statusMessage != null && onOpenBluetooth != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 32, top: 2),
+                child: LinkProblemBox(
+                  text: device.statusMessage!,
+                  onOpenBluetooth: onOpenBluetooth,
+                  onForgetPairing: onForgetPairing,
+                  onRetry: onRetry,
+                ),
+              )
+            else if (device.statusMessage != null)
               Padding(
                 padding: const EdgeInsets.only(left: 32, top: 2),
                 child: Text(
@@ -3159,27 +3243,39 @@ class _LiveDevice {
     ]);
   }
 
+  /// True while [startConfiguredSignals] runs. The signals of a sensor just
+  /// linked take a few seconds to start, one after another: until then
+  /// none of them is missing.
+  bool starting = false;
+
   /// Starts the signals of [configuration] one by one and returns those that
   /// the device refused (e.g. ECG on a sensor without it).
   Future<List<String>> startConfiguredSignals() async {
     final failed = <String>[];
     service.deviceType = configuration.type;
-    for (final (signal, start) in [
-      ('heart_rate', service.startHeartRate),
-      ('acc', service.startAcceleration),
-      ('ecg', service.startEcg),
-      ('ppg', service.startPpg),
-      ('ppi', service.startPpi),
-      ('gyro', service.startGyro),
-      ('mag', service.startMagnetometer),
-    ]) {
-      if (!configuration.hasSensor(signal)) continue;
-      try {
-        await start();
-      } catch (e) {
-        debugPrint('[POLAR DEBUG] ${configuration.deviceId}: $signal no iniciado: $e');
-        failed.add(signal == 'heart_rate' ? 'HR' : signal.toUpperCase());
+    starting = true;
+    onStatusChanged();
+    try {
+      for (final (signal, start) in [
+        ('heart_rate', service.startHeartRate),
+        ('acc', service.startAcceleration),
+        ('ecg', service.startEcg),
+        ('ppg', service.startPpg),
+        ('ppi', service.startPpi),
+        ('gyro', service.startGyro),
+        ('mag', service.startMagnetometer),
+      ]) {
+        if (!configuration.hasSensor(signal)) continue;
+        try {
+          await start();
+        } catch (e) {
+          debugPrint('[POLAR DEBUG] ${configuration.deviceId}: $signal no iniciado: $e');
+          failed.add(signal == 'heart_rate' ? 'HR' : signal.toUpperCase());
+        }
       }
+    } finally {
+      starting = false;
+      onStatusChanged();
     }
     for (final buffer in [hr, rr, ecg, accX, accY, accZ, accVm, ppg, gyroX, gyroY, gyroZ]) {
       buffer.clear();

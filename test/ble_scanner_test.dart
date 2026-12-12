@@ -228,6 +228,30 @@ void main() {
       await pass(tester, const Duration(seconds: 1));
     });
 
+    testWidgets('says whether a unit has been heard since a moment: what a connection to an unpaired unit needs',
+        (tester) async {
+      final lease = scanner.acquire('reconexión');
+      await pass(tester, const Duration(seconds: 1));
+      final asked = now;
+      expect(scanner.heardSince(_verityAddress, asked), isFalse);
+
+      // Windows holding it connected is not hearing it.
+      radio.connected = [BleDevice(deviceId: _verityAddress, name: 'Polar Sense 22C4B925')];
+      await pass(tester, const Duration(seconds: 11));
+      expect(scanner.find(_verityAddress), isNotNull);
+      expect(scanner.heardSince(_verityAddress, asked), isFalse);
+
+      radio.hear(_verityAddress, 'Polar Sense 22C4B925');
+      await pass(tester, const Duration(seconds: 1));
+      expect(scanner.heardSince(_verityAddress, asked), isTrue);
+      expect(scanner.heardSince(_verityAddress.toUpperCase(), asked), isTrue);
+      // Heard before the moment asked about does not count.
+      expect(scanner.heardSince(_verityAddress, now), isFalse);
+      expect(scanner.heardSince(_h10Address, asked), isFalse);
+      lease.release();
+      await pass(tester, const Duration(seconds: 1));
+    });
+
     testWidgets('a new search starts from nothing', (tester) async {
       var lease = scanner.acquire('H10');
       await pass(tester, const Duration(seconds: 1));

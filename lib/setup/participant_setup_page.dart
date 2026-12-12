@@ -16,6 +16,7 @@ import '../models/protocol_configuration.dart';
 import '../windows/window_messages.dart';
 import 'device_guide.dart';
 import 'device_sheet_dialog.dart';
+import 'link_problem_box.dart';
 import 'live_connect_dialog.dart';
 import '../models/activity_battery.dart';
 import '../models/participant_code.dart';
@@ -31,6 +32,7 @@ import 'protocol_editor_page.dart';
 import 'redcap_settings_dialog.dart';
 import 'session_setup_card.dart';
 import '../ui/app_theme.dart';
+import '../utils/system_open.dart';
 
 Color get _accent => Palette.current.accent;
 Color get _card => Palette.current.surface;
@@ -1096,7 +1098,8 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
           backgroundColor: _card,
           title: const Text('Dispositivos sin marcar'),
           content: Text(
-            'Sin marcar como inicializados (o Polar sin conectar):\n${notReady.join('\n')}\n\n¿Pasar a la sesión igualmente?',
+            'Sin marcar como inicializados (o Polar sin conectar o sin todas sus señales):\n'
+            '${notReady.join('\n')}\n\n¿Pasar a la sesión igualmente?',
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Volver')),
@@ -1440,17 +1443,21 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
   int get _deviceCount => _layoutSensors.fold(0, (n, s) => n + (s.inLab ? 1 : 0) + (s.inFreeLiving ? 1 : 0));
 
   /// Devices of [group] not ready yet: not ticked, or a Polar of the
-  /// laboratory not linked in the monitor.
+  /// laboratory not linked in the monitor, or linked without every signal.
   List<String> _uninitialized(ParticipantFieldGroup group) => [
         for (final s in _layoutSensors) ...[
-          if (s.inLab && !_labReady(group, s)) s.displayName,
+          if (s.inLab && !_labReady(group, s))
+            switch (s.connection == 'live' ? _liveOf(group, s) : null) {
+              final d? when d.connected => '${s.displayName} (conectado sin ${d.missing.join(', ')})',
+              _ => s.displayName,
+            },
           if (s.inFreeLiving && !group.initialized.contains('free_living:${s.sensorId}'))
             '${s.displayName} · vida libre',
         ],
       ];
 
   bool _labReady(ParticipantFieldGroup group, SessionSensor s) =>
-      s.connection == 'live' ? _liveOf(group, s)?.connected ?? false : group.initialized.contains('lab:${s.sensorId}');
+      s.connection == 'live' ? _liveOf(group, s)?.ready ?? false : group.initialized.contains('lab:${s.sensorId}');
 
   /// What the monitor says of the Polar [sensor] of [group].
   LiveDeviceState? _liveOf(ParticipantFieldGroup group, SessionSensor sensor) {
@@ -1534,6 +1541,13 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
     final pal = context.pal;
     final (text, color) = switch (live) {
       null => (_live == null ? 'Abriendo el monitor…' : 'No está en el monitor', pal.on54),
+      // Connected is not ready: a Verity Sense that Windows has not paired
+      // gives its heart rate and nothing else.
+      // What is missing goes before the name: the row has two lines.
+      final d when d.connected && d.missing.isNotEmpty => (
+          'Conectado sin ${d.missing.join(', ')}${d.name == null ? '' : ' · ${d.name}'}',
+          pal.warn,
+        ),
       final d when d.connected => (
           'Conectado${d.name == null ? '' : ' · ${d.name}'}${d.hr > 0 ? ' · ${d.hr} lpm' : ''}',
           pal.good,
@@ -1542,6 +1556,35 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
       final d when d.state == 'error' => (d.message.isEmpty ? 'Error de conexión' : d.message, pal.bad),
       _ => ('Sin conectar', pal.on60),
     };
+    final row = _liveRowLine(group, sensor, live, text, color);
+    if (live == null || !live.connected || live.missing.isEmpty) return row;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        row,
+        LinkProblemBox(
+          key: ValueKey('live-problem-${identityHashCode(group)}-${sensor.sensorId}'),
+          text: live.problem == null
+              ? 'El sensor está conectado, pero no envía ${live.missing.join(', ')}. Pulsa «Reintentar»; '
+                  'si sigue igual, desconéctalo y vuelve a conectarlo.'
+              : '${live.problem}.',
+          onOpenBluetooth: live.pairing == null ? null : () => unawaited(openWindowsBluetoothSettings()),
+          onForgetPairing: live.pairing == null || live.pairing == 'notPaired'
+              ? null
+              : () => unawaited(_retryLive(live, forget: true)),
+          onRetry: () => unawaited(_retryLive(live)),
+        ),
+      ],
+    );
+  }
+
+  Widget _liveRowLine(
+    ParticipantFieldGroup group,
+    SessionSensor sensor,
+    LiveDeviceState? live,
+    String text,
+    Color color,
+  ) {
     return Padding(
       padding: const EdgeInsets.only(top: 2),
       child: Row(
@@ -1590,6 +1633,21 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
   Future<void> _disconnectLive(LiveDeviceState live, SessionSensor sensor) async {
     await widget.monitor.send(WindowMessages.liveDisconnect, {'device_id': live.deviceId});
     await _refreshLive();
+  }
+
+  /// Has the monitor connect [live] again, to bring the signals it lacks;
+  /// with [forget], after removing the pairing Windows holds of it.
+  Future<void> _retryLive(LiveDeviceState live, {bool forget = false}) async {
+    final answer = await widget.monitor.send(
+      WindowMessages.liveRetry,
+      {'device_id': live.deviceId, 'action': forget ? 'forget' : 'retry'},
+    );
+    await _refreshLive();
+    final message = answer is Map ? answer['message']?.toString() : null;
+    if (message == null || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 8)));
   }
 
   Widget _participantSensorsCard(ParticipantFieldGroup group, int index) {

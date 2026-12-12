@@ -59,6 +59,10 @@ class SeenBleDevice {
   DateTime firstSeen;
   DateTime lastSeen;
 
+  /// When its last advertisement was heard; null when Windows had it
+  /// connected and it was never heard.
+  DateTime? lastHeard;
+
   /// Windows holds it connected.
   bool system;
 
@@ -194,6 +198,19 @@ class BleScanner extends ChangeNotifier {
       if (seen.id.toLowerCase() == wanted) return seen.device;
     }
     return null;
+  }
+
+  /// Whether the unit with this id has been heard advertising at [since] or
+  /// later. Windows only connects to a unit it has paired or has just
+  /// heard: this is how a connection knows the second holds.
+  bool heardSince(String id, DateTime since) {
+    final wanted = id.toLowerCase();
+    for (final seen in _seen.values) {
+      if (seen.id.toLowerCase() != wanted) continue;
+      final heard = seen.lastHeard;
+      return heard != null && !heard.isBefore(since);
+    }
+    return false;
   }
 
   /// Starts the search (if nobody had it) and keeps it until the lease is
@@ -403,12 +420,14 @@ class BleScanner extends ChangeNotifier {
     final name = device.name ?? '';
     final existing = _seen[device.deviceId];
     if (existing == null) {
-      final seen = SeenBleDevice(device: device, name: name, rssi: device.rssi, firstSeen: now, lastSeen: now);
+      final seen = SeenBleDevice(device: device, name: name, rssi: device.rssi, firstSeen: now, lastSeen: now)
+        ..lastHeard = now;
       _seen[device.deviceId] = seen;
       debugPrint('[BLE SCAN] Visto: ${_label(seen)}');
     } else {
       existing.device = device;
       existing.lastSeen = now;
+      existing.lastHeard = now;
       if (device.rssi != null) existing.rssi = device.rssi;
       if (name.length > existing.name.length) {
         final unnamed = existing.name.isEmpty;
