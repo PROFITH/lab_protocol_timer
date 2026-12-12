@@ -642,4 +642,23 @@ void main() {
     // Not Windows (these tests): nothing to open.
     if (!Platform.isWindows) expect(await openWindowsBluetoothSettings(), isFalse);
   });
+
+  test('a folder is opened in the file explorer of the computer', () async {
+    final calls = <String>[];
+    Future<ProcessResult> run(String executable, List<String> arguments) async {
+      calls.add('$executable|${arguments.join('|')}');
+      return ProcessResult(1, 1, '', '');
+    }
+
+    // A path with spaces goes as one argument.
+    const folder = r'C:\Users\Lab User\AppData\Roaming\com.example\training_timer\logs';
+    expect(await openFolder(folder, run: run), isTrue);
+    final program = Platform.isWindows
+        ? 'explorer.exe'
+        : Platform.isMacOS
+            ? 'open'
+            : 'xdg-open';
+    expect(calls, ['$program|$folder']);
+    expect(await openFolder(folder, run: (_, __) async => throw const OSError('no')), isFalse);
+  });
 }

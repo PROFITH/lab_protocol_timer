@@ -27,3 +27,21 @@ Future<bool> openWindowsBluetoothSettings({ProgramRunner? run}) async {
     return false;
   }
 }
+
+/// Opens [path] in the file explorer of the computer. Returns false when it
+/// could not be started.
+Future<bool> openFolder(String path, {ProgramRunner? run}) async {
+  final program = Platform.isWindows
+      ? 'explorer.exe'
+      : Platform.isMacOS
+          ? 'open'
+          : 'xdg-open';
+  try {
+    // Explorer returns at once, and with a code that says nothing.
+    await (run ?? Process.run)(program, [path]);
+    return true;
+  } catch (e) {
+    debugPrint('[WINDOWS] No se pudo abrir la carpeta $path: $e');
+    return false;
+  }
+}

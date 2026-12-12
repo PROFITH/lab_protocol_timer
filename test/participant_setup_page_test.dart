@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lab_protocol_timer/app_version.dart';
 import 'package:lab_protocol_timer/models/activity_battery.dart';
 import 'package:lab_protocol_timer/models/device_configuration.dart';
 import 'package:lab_protocol_timer/models/protocol_configuration.dart';
@@ -312,6 +313,25 @@ void main() {
     final again = await startSession(tester, 'r4h_8', code: 'R4H008', calibratedToday: true);
     expect(again!.participants.single.sensors.firstWhere((s) => s.sensorId == 'polar_h10').serial, 'BEEF');
     again.dispose();
+
+    // The start screen says which build is running and opens the folder of
+    // its log. Here (a test) the app writes none, and it says so instead of
+    // doing nothing.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData.dark(),
+      home: ParticipantSetupPage(
+        onStart: (_) async {},
+        monitor: _FakeLiveMonitor(),
+        audioFactory: SilentAudio.new,
+        checkUnfinished: false,
+      ),
+    ));
+    await wait(tester, () => find.textContaining('RUN4HEALTH (base)').evaluate().isNotEmpty);
+    expect(find.text('Versión $appVersionName'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('open_log_folder')));
+    await wait(tester, () => find.textContaining('no está escribiendo su registro').evaluate().isNotEmpty);
+    expect(find.textContaining('no está escribiendo su registro'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

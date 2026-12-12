@@ -32,6 +32,7 @@ import 'protocol_editor_page.dart';
 import 'redcap_settings_dialog.dart';
 import 'session_setup_card.dart';
 import '../ui/app_theme.dart';
+import '../utils/app_log.dart';
 import '../utils/system_open.dart';
 
 Color get _accent => Palette.current.accent;
@@ -789,6 +790,23 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
         ],
       ),
     );
+  }
+
+  /// Opens the folder where this computer keeps the log of the app
+  /// (`%APPDATA%\com.example\training_timer\logs`): the file asked for when
+  /// something fails, which is of this computer and of this Windows user,
+  /// and which nobody finds by hand.
+  Future<void> _openLogFolder() async {
+    final folder = appLogDirectory;
+    final opened = folder != null && await openFolder(folder);
+    if (opened || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(folder == null
+            ? 'LPT no está escribiendo su registro en este ordenador.'
+            : 'No se pudo abrir la carpeta del registro: $folder'),
+      ));
   }
 
   Future<void> _deleteCustomProtocol() async {
@@ -2275,14 +2293,43 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
                 ),
               ),
               const Positioned(top: 8, right: 8, child: ThemeToggleButton()),
-              // Which build is running: asked every time something fails.
+              // Which build is running, and what it has logged: both are
+              // asked every time something fails, and the log is in a
+              // folder that Windows hides.
               Positioned(
                 left: 12,
-                bottom: 8,
-                child: Text(
-                  'Versión $appVersionName',
-                  key: const Key('app_version'),
-                  style: TextStyle(color: context.pal.on38, fontSize: 11),
+                bottom: 4,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Versión $appVersionName',
+                      key: const Key('app_version'),
+                      style: TextStyle(color: context.pal.on38, fontSize: 11),
+                    ),
+                    const SizedBox(width: 4),
+                    Tooltip(
+                      message: 'Abre la carpeta del registro de LPT en este ordenador. Cuando algo falle, '
+                          'envía el archivo lpt_<fecha>.log del día del fallo.',
+                      child: InkWell(
+                        key: const Key('open_log_folder'),
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () => unawaited(_openLogFolder()),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                          child: Text(
+                            'Carpeta del registro',
+                            style: TextStyle(
+                              color: context.pal.on54,
+                              fontSize: 11,
+                              decoration: TextDecoration.underline,
+                              decorationColor: context.pal.on38,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
