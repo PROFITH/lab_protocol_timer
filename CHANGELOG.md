@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.8] - 2026-12-12
+
+After the test of 12/12/2026 with v1.5.7: the Polar Verity Sense could not be connected because the Windows prompt to allow it («Permitir») did not appear. Pairing a sensor is done by Windows, not by the app, and the way the app connects and waits for it is the one of v1.4.1. Why Windows did not ask that day is not known: the log of that computer has not been seen. What the app did wrong around it is fixed here, and it no longer depends on that prompt being seen. Tried with a simulated Bluetooth only, not with a real sensor.
+
+### Fixed
+
+- **A Polar sensor that gives only its heart rate is not shown as connected and ready.** Windows holds back the signals of the Polar data service (ACC, PPG, PPI, ECG...) until the sensor is paired, so a Verity Sense that is not paired connects and gives its heart rate and nothing else. The waiting room showed it in green («Conectado · … lpm»), counted it as ready and let the session start; why the other signals were missing was a message that went away in 4 s (12 s in the monitor). It is now shown in orange («Conectado sin ACC, PPG · …»), it does not count as ready, it is named before the session starts, and the waiting room and the monitor keep a box, for as long as it lasts, with what happens and what to do.
+- **A pairing that Windows holds and the sensor no longer accepts** made the app connect again every few seconds for ever, with nothing said but «Reconectando…»: 16 connections in the first minute and 181 in twelve minutes, with the v1.5.7 code and a simulated Bluetooth. It is now tried again each time later (12 times in about four minutes: on 02/11/2026 a Verity Sense that had been giving its signals was refused them for two minutes after a reconnection, and then got them back), it is said as such («Windows tiene emparejado este sensor, pero el sensor aún no acepta ese emparejamiento»), and then the sensor is left with its heart rate until the evaluator decides.
+- **The watch for the pairing ended after five minutes.** A sensor paired later than that stayed with its heart rate until someone pressed «Reintentar». It is now watched for as long as it is connected.
+- **Connecting again to a sensor that is not paired.** Windows only connects to a sensor it has paired or has just heard advertising; for any other the Bluetooth plugin answers «Failed to get device», and a retry went straight to Windows. «Reintentar» and «Olvidar emparejamiento» now run the search until the sensor is heard (8 s at most) before they connect, and so does the automatic reconnection once Windows has said it does not know the sensor. The message is «Windows no encuentra …» instead of the text of the plugin.
+- **The signals of a sensor just linked are not «missing» while they start.** They start one after another and take a few seconds, during which the monitor showed «Sin ACC…»; it now says «Iniciando señales...».
+
+### Added
+
+- **What to do when Windows does not ask.** The box has three buttons. «Abrir Bluetooth de Windows» opens the settings page where a sensor is paired by hand («Agregar dispositivo») or removed. «Olvidar emparejamiento» removes the pairing Windows holds and connects again, so the sensor can be paired anew; it is only offered when the sensor turns that pairing down, and the app does not remove that pairing by itself. «Reintentar» connects again. The text also says where a prompt that was missed is (in the notifications of Windows, next to the clock) and what to do when the settings page does not list the sensor: disconnect it in the app, add it in Windows and connect it again.
+- **«Carpeta del registro»**, next to the version on the start page, opens the folder of the log of the app (`%APPDATA%\com.example\training_timer\logs`). The log belongs to each computer and each Windows user and is in a folder that Windows hides, so the one that is needed is easy to miss.
+- **What happens with the link of each Polar sensor is in the log of the app** (`[POLAR EVENT]`: connections, the signals Windows refuses, the state of the pairing, the retries). It was only in the `polar_connection_events_*.csv` of a session, which a sensor linked in the waiting room does not have yet.
+
 ## [1.5.7] - 2026-12-12
 
 A participant has one code, the same everywhere: `R4H001`, `R4H002`... It is the REDCap record, the name of the participant's folder and the start of every file name, so nothing has to be matched between programs or databases. The data collection of January 2027 starts with it.

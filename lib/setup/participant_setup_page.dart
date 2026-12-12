@@ -16,6 +16,7 @@ import '../models/protocol_configuration.dart';
 import '../windows/window_messages.dart';
 import 'device_guide.dart';
 import 'device_sheet_dialog.dart';
+import 'link_problem_box.dart';
 import 'live_connect_dialog.dart';
 import '../models/activity_battery.dart';
 import '../models/participant_code.dart';
@@ -31,6 +32,8 @@ import 'protocol_editor_page.dart';
 import 'redcap_settings_dialog.dart';
 import 'session_setup_card.dart';
 import '../ui/app_theme.dart';
+import '../utils/app_log.dart';
+import '../utils/system_open.dart';
 
 Color get _accent => Palette.current.accent;
 Color get _card => Palette.current.surface;
@@ -789,6 +792,23 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
     );
   }
 
+  /// Opens the folder where this computer keeps the log of the app
+  /// (`%APPDATA%\com.example\training_timer\logs`): the file asked for when
+  /// something fails, which is of this computer and of this Windows user,
+  /// and which nobody finds by hand.
+  Future<void> _openLogFolder() async {
+    final folder = appLogDirectory;
+    final opened = folder != null && await openFolder(folder);
+    if (opened || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(folder == null
+            ? 'LPT no está escribiendo su registro en este ordenador.'
+            : 'No se pudo abrir la carpeta del registro: $folder'),
+      ));
+  }
+
   Future<void> _deleteCustomProtocol() async {
     final battery = _battery;
     if (battery == null) return;
@@ -1096,7 +1116,8 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
           backgroundColor: _card,
           title: const Text('Dispositivos sin marcar'),
           content: Text(
-            'Sin marcar como inicializados (o Polar sin conectar):\n${notReady.join('\n')}\n\n¿Pasar a la sesión igualmente?',
+            'Sin marcar como inicializados (o Polar sin conectar o sin todas sus señales):\n'
+            '${notReady.join('\n')}\n\n¿Pasar a la sesión igualmente?',
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Volver')),
@@ -1440,17 +1461,21 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
   int get _deviceCount => _layoutSensors.fold(0, (n, s) => n + (s.inLab ? 1 : 0) + (s.inFreeLiving ? 1 : 0));
 
   /// Devices of [group] not ready yet: not ticked, or a Polar of the
-  /// laboratory not linked in the monitor.
+  /// laboratory not linked in the monitor, or linked without every signal.
   List<String> _uninitialized(ParticipantFieldGroup group) => [
         for (final s in _layoutSensors) ...[
-          if (s.inLab && !_labReady(group, s)) s.displayName,
+          if (s.inLab && !_labReady(group, s))
+            switch (s.connection == 'live' ? _liveOf(group, s) : null) {
+              final d? when d.connected => '${s.displayName} (conectado sin ${d.missing.join(', ')})',
+              _ => s.displayName,
+            },
           if (s.inFreeLiving && !group.initialized.contains('free_living:${s.sensorId}'))
             '${s.displayName} · vida libre',
         ],
       ];
 
   bool _labReady(ParticipantFieldGroup group, SessionSensor s) =>
-      s.connection == 'live' ? _liveOf(group, s)?.connected ?? false : group.initialized.contains('lab:${s.sensorId}');
+      s.connection == 'live' ? _liveOf(group, s)?.ready ?? false : group.initialized.contains('lab:${s.sensorId}');
 
   /// What the monitor says of the Polar [sensor] of [group].
   LiveDeviceState? _liveOf(ParticipantFieldGroup group, SessionSensor sensor) {
@@ -1534,6 +1559,13 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
     final pal = context.pal;
     final (text, color) = switch (live) {
       null => (_live == null ? 'Abriendo el monitor…' : 'No está en el monitor', pal.on54),
+      // Connected is not ready: a Verity Sense that Windows has not paired
+      // gives its heart rate and nothing else.
+      // What is missing goes before the name: the row has two lines.
+      final d when d.connected && d.missing.isNotEmpty => (
+          'Conectado sin ${d.missing.join(', ')}${d.name == null ? '' : ' · ${d.name}'}',
+          pal.warn,
+        ),
       final d when d.connected => (
           'Conectado${d.name == null ? '' : ' · ${d.name}'}${d.hr > 0 ? ' · ${d.hr} lpm' : ''}',
           pal.good,
@@ -1542,6 +1574,35 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
       final d when d.state == 'error' => (d.message.isEmpty ? 'Error de conexión' : d.message, pal.bad),
       _ => ('Sin conectar', pal.on60),
     };
+    final row = _liveRowLine(group, sensor, live, text, color);
+    if (live == null || !live.connected || live.missing.isEmpty) return row;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        row,
+        LinkProblemBox(
+          key: ValueKey('live-problem-${identityHashCode(group)}-${sensor.sensorId}'),
+          text: live.problem == null
+              ? 'El sensor está conectado, pero no envía ${live.missing.join(', ')}. Pulsa «Reintentar»; '
+                  'si sigue igual, desconéctalo y vuelve a conectarlo.'
+              : '${live.problem}.',
+          onOpenBluetooth: live.pairing == null ? null : () => unawaited(openWindowsBluetoothSettings()),
+          onForgetPairing: live.pairing == null || live.pairing == 'notPaired'
+              ? null
+              : () => unawaited(_retryLive(live, forget: true)),
+          onRetry: () => unawaited(_retryLive(live)),
+        ),
+      ],
+    );
+  }
+
+  Widget _liveRowLine(
+    ParticipantFieldGroup group,
+    SessionSensor sensor,
+    LiveDeviceState? live,
+    String text,
+    Color color,
+  ) {
     return Padding(
       padding: const EdgeInsets.only(top: 2),
       child: Row(
@@ -1590,6 +1651,21 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
   Future<void> _disconnectLive(LiveDeviceState live, SessionSensor sensor) async {
     await widget.monitor.send(WindowMessages.liveDisconnect, {'device_id': live.deviceId});
     await _refreshLive();
+  }
+
+  /// Has the monitor connect [live] again, to bring the signals it lacks;
+  /// with [forget], after removing the pairing Windows holds of it.
+  Future<void> _retryLive(LiveDeviceState live, {bool forget = false}) async {
+    final answer = await widget.monitor.send(
+      WindowMessages.liveRetry,
+      {'device_id': live.deviceId, 'action': forget ? 'forget' : 'retry'},
+    );
+    await _refreshLive();
+    final message = answer is Map ? answer['message']?.toString() : null;
+    if (message == null || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 8)));
   }
 
   Widget _participantSensorsCard(ParticipantFieldGroup group, int index) {
@@ -2217,14 +2293,43 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
                 ),
               ),
               const Positioned(top: 8, right: 8, child: ThemeToggleButton()),
-              // Which build is running: asked every time something fails.
+              // Which build is running, and what it has logged: both are
+              // asked every time something fails, and the log is in a
+              // folder that Windows hides.
               Positioned(
                 left: 12,
-                bottom: 8,
-                child: Text(
-                  'Versión $appVersionName',
-                  key: const Key('app_version'),
-                  style: TextStyle(color: context.pal.on38, fontSize: 11),
+                bottom: 4,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Versión $appVersionName',
+                      key: const Key('app_version'),
+                      style: TextStyle(color: context.pal.on38, fontSize: 11),
+                    ),
+                    const SizedBox(width: 4),
+                    Tooltip(
+                      message: 'Abre la carpeta del registro de LPT en este ordenador. Cuando algo falle, '
+                          'envía el archivo lpt_<fecha>.log del día del fallo.',
+                      child: InkWell(
+                        key: const Key('open_log_folder'),
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () => unawaited(_openLogFolder()),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                          child: Text(
+                            'Carpeta del registro',
+                            style: TextStyle(
+                              color: context.pal.on54,
+                              fontSize: 11,
+                              decoration: TextDecoration.underline,
+                              decorationColor: context.pal.on38,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

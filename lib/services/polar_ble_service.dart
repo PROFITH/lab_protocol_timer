@@ -21,6 +21,22 @@ enum PolarLinkState {
   error,
 }
 
+/// Why a connected sensor gives its heart rate and nothing else: Windows
+/// refuses the signals of the Polar data service (ACC, PPG, ECG...) until
+/// the sensor is paired.
+enum PmdPairingProblem {
+  /// Windows has not paired the sensor. It asks («Permitir») or the
+  /// evaluator pairs it in the Bluetooth settings of Windows.
+  notPaired,
+
+  /// Windows holds a pairing and the sensor turns it down. The app is
+  /// connecting again, each time later.
+  refused,
+
+  /// The same, and the app has stopped trying on its own.
+  refusedGaveUp,
+}
+
 class PolarLinkStatus {
   final PolarLinkState state;
   final String message;
@@ -496,6 +512,14 @@ class PolarBleService {
 
   void _logEvent(String event, [String detail = '']) {
     connectionEvents.add(PolarConnectionEvent(event, detail));
+    // Also in the log of the app: a sensor linked before the session has no
+    // file of its own yet, and what happened then is what is asked later.
+    // Not the frames lost: a bad link loses several a second.
+    if (event == 'frames_lost') return;
+    debugPrint(
+      '[POLAR EVENT] $_lastDeviceName · $event'
+      '${detail.isEmpty || detail == _lastDeviceName ? '' : ' · $detail'}',
+    );
   }
 
   // ===========================================================================
@@ -956,6 +980,16 @@ class PolarBleService {
   /// activos o, si no había ninguno, los indicados en [configuration].
   Future<bool> retryConnection({
     DeviceConfiguration? configuration,
+  }) {
+    // Asked by the evaluator: a pairing that was being turned down gets all
+    // its attempts again.
+    _pairedRefusals = 0;
+    return _retryConnection(configuration: configuration, hearFirst: true);
+  }
+
+  Future<bool> _retryConnection({
+    DeviceConfiguration? configuration,
+    bool hearFirst = false,
   }) async {
     final device = _lastDevice;
     if (device == null) {
@@ -969,8 +1003,16 @@ class PolarBleService {
     _userRequestedDisconnect = false;
     _logEvent('manual_retry', _lastDeviceName);
 
+    // Whatever comes of this connection starts its own watch: the one of
+    // the connection that ends here must not connect on top of it.
+    _stopPairingWatch();
     _rememberActiveSensors();
     await _teardownConnection();
+
+    if (hearFirst) {
+      await _hearBeforeConnecting(device, attempt: 1);
+      if (_userRequestedDisconnect) return false;
+    }
 
     final ok = await _connectAndRestore(device, attempt: 1);
 
@@ -1022,11 +1064,78 @@ class PolarBleService {
 
         _logEvent('reconnect_attempt', 'intento $attempt');
 
+        if (_unknownToWindows) {
+          await _hearBeforeConnecting(device, attempt: attempt);
+          if (_userRequestedDisconnect || generation != _connectGeneration || _connectedDevice != null) {
+            break;
+          }
+        }
+
         final ok = await _connectAndRestore(device, attempt: attempt);
         if (ok) break;
       }
     } finally {
       _reconnectLoopRunning = false;
+    }
+  }
+
+  /// Leaves in the log whether Windows holds a pairing of [device], after
+  /// a connection that failed: a pairing kept by Windows that the sensor no
+  /// longer has also shows as a sensor that does not connect, and from the
+  /// log alone the two could not be told apart.
+  Future<void> _noteWindowsPairing(BleDevice device) async {
+    try {
+      final paired = await device.isPaired(timeout: const Duration(seconds: 3));
+      _logEvent(
+        'windows_pairing',
+        switch (paired) {
+          true => 'emparejado en Windows',
+          false => 'sin emparejar en Windows',
+          null => 'Windows no lo dice',
+        },
+      );
+    } catch (e) {
+      _logEvent('windows_pairing', 'Windows no lo dice: ${_shortError(e)}');
+    }
+  }
+
+  /// The last connection failed because Windows did not know the sensor
+  /// (see [_hearBeforeConnecting]).
+  bool _unknownToWindows = false;
+
+  static bool _isUnknownToWindows(Object e) => '$e'.toLowerCase().contains('failed to get device');
+
+  /// Windows only connects to a sensor it knows: one it has paired, or one
+  /// it has heard advertising a moment ago (for any other the plugin
+  /// answers «Failed to get device»). A sensor that is not paired and was
+  /// connected until now is neither, and nothing makes Windows listen but a
+  /// search. So, before connecting again to a sensor that is not paired,
+  /// the search of the app runs until the sensor is heard (it advertises as
+  /// soon as it is free), for [timeout] at most.
+  Future<void> _hearBeforeConnecting(
+    BleDevice device, {
+    required int attempt,
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
+    bool? paired;
+    try {
+      paired = await device.isPaired(timeout: const Duration(seconds: 3));
+    } catch (_) {
+      // Windows does not know it at all.
+    }
+    if (paired == true) return;
+    _setStatus(PolarLinkState.reconnecting, 'Buscando $_lastDeviceName...', attempt: attempt);
+    final scanner = BleScanner.instance;
+    final since = DateTime.now();
+    final lease = scanner.acquire('reconexión de $_lastDeviceName');
+    try {
+      const step = Duration(milliseconds: 250);
+      for (var waited = Duration.zero; waited < timeout; waited += step) {
+        if (scanner.heardSince(device.deviceId, since) || _userRequestedDisconnect) break;
+        await Future<void>.delayed(step);
+      }
+    } finally {
+      lease.release();
     }
   }
 
@@ -1100,6 +1209,8 @@ class PolarBleService {
     _requestedSensors.clear();
     _stopPairingWatch();
     _stopWatchdog();
+    _pairedRefusals = 0;
+    _setPairingProblem(null);
 
     if (_connectedDevice != null) {
       await _teardownConnection();
@@ -1173,6 +1284,7 @@ class PolarBleService {
           }
 
           linkWasUp = true;
+          _unknownToWindows = false;
 
           // Windows sigue descubriendo servicios justo después de conectar.
           // No se empareja: la Verity Sense funciona sin emparejar, y el
@@ -1203,6 +1315,8 @@ class PolarBleService {
             return false;
           }
 
+          _unknownToWindows = !linkWasUp && _isUnknownToWindows(e);
+
           // Segunda pasada solo en Windows, si llegó a conectar (el fallo fue
           // al configurar, típico de falta de emparejamiento) y si aún no
           // se ha intentado emparejar.
@@ -1216,6 +1330,7 @@ class PolarBleService {
           }
 
           _logEvent('connect_failed', '$e');
+          await _noteWindowsPairing(device);
           if (_isMissingPolarService(e)) {
             _notPolar = true;
             _setStatus(
@@ -1235,7 +1350,9 @@ class PolarBleService {
                     'Quítalo en Configuración > Bluetooth y dispositivos '
                     '(Quitar dispositivo), cierra otras apps que lo usen y '
                     'vuelve a pulsar Conectar.'
-                : 'No se pudo conectar con $name: ${_shortError(e)}',
+                : _unknownToWindows
+                    ? 'Windows no encuentra $name. Comprueba que está encendido y cerca del ordenador'
+                    : 'No se pudo conectar con $name: ${_shortError(e)}',
             attempt: attempt,
           );
           return false;
@@ -1369,10 +1486,11 @@ class PolarBleService {
     // If Windows refuses PMD (ACC, ECG) for lack of pairing, stay connected
     // with heart rate only, as the web app does («Conectado (solo FC)»),
     // instead of dropping the whole device.
-    pmdProblem = null;
     try {
       await _setupPmd(device);
       await _readPmdFeatures();
+      _pairedRefusals = 0;
+      _setPairingProblem(null);
     } catch (e) {
       if (!_isAuthenticationError(e)) rethrow;
       debugPrint('[POLAR DEBUG] PMD pide autenticación; solo FC: $e');
@@ -1385,27 +1503,79 @@ class PolarBleService {
       _pmdControlSubscription = null;
       _pmdControlPoint = null;
       _pmdData = null;
-      pmdProblem = 'Windows no deja usar el acelerómetro ni el ECG sin '
-          'emparejar el sensor (solo FC). Si Windows pide «Permitir», '
-          'acéptalo: el acelerómetro se activará solo';
+      // Windows not having paired the sensor and Windows holding a pairing
+      // the sensor turns down look the same from here, and what the
+      // evaluator has to do is not the same.
+      bool? paired;
+      try {
+        paired = await device.isPaired(timeout: const Duration(seconds: 3));
+      } catch (_) {}
+      _setPairingProblem(paired == true ? PmdPairingProblem.refused : PmdPairingProblem.notPaired);
       _startPairingWatch(device);
     }
   }
 
   // While only heart rate works, watch whether Windows finishes pairing the
-  // sensor (the «Permitir» prompt) and then reconnect, which starts the ACC.
+  // sensor (its «Permitir» prompt, or the evaluator in the Bluetooth
+  // settings) and then reconnect, which starts the ACC.
+  //
+  // Windows can also hold a pairing that the sensor turns down: PMD is
+  // refused again after every reconnection. Until v1.5.7 that was a
+  // reconnection every few seconds for ever, with nothing said. It is still
+  // retried (on 02/11/2026 a Verity Sense that had been giving its signals
+  // was refused PMD for two minutes after a reconnection, and then got it
+  // back: see [dataLossTimeout]), but each time later
+  // ([pairedRetryWaits]), the evaluator is told what happens, and when the
+  // waits run out the sensor is left with its heart rate.
   Timer? _pairingWatchTimer;
+
+  /// Reconnections in a row made because Windows reports the sensor as
+  /// paired, without PMD working after any of them.
+  int _pairedRefusals = 0;
+
+  /// How often the watch looks.
+  static const Duration pairingWatchEvery = Duration(seconds: 3);
+
+  /// After this many looks (five minutes) the watch looks one time in
+  /// [slowWatchEvery]: a session can go on for hours with a sensor that
+  /// was never paired, and the pairing can also come late.
+  static const int closeWatchLooks = 100;
+  static const int slowWatchEvery = 5;
+
+  /// How long after PMD was refused each reconnection of a paired sensor
+  /// waits: about four minutes in all.
+  static const List<Duration> pairedRetryWaits = [
+    Duration(seconds: 3),
+    Duration(seconds: 3),
+    Duration(seconds: 6),
+    Duration(seconds: 12),
+    Duration(seconds: 20),
+    Duration(seconds: 30),
+    Duration(seconds: 30),
+    Duration(seconds: 30),
+    Duration(seconds: 30),
+    Duration(seconds: 30),
+    Duration(seconds: 30),
+    Duration(seconds: 30),
+  ];
 
   void _startPairingWatch(BleDevice device) {
     _stopPairingWatch();
     var ticks = 0;
-    _pairingWatchTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+    _pairingWatchTimer = Timer.periodic(pairingWatchEvery, (timer) async {
       ticks++;
-      if (ticks > 100 || _userRequestedDisconnect) {
+      if (_userRequestedDisconnect) {
         _stopPairingWatch();
         return;
       }
-      if (_establishing || _attemptInProgress || _tearingDown) return;
+      // Until v1.5.7 the watch ended after five minutes: a sensor paired
+      // later than that stayed with its heart rate until someone pressed
+      // «Reintentar».
+      if (ticks > closeWatchLooks && ticks % slowWatchEvery != 0) return;
+      // A link that was lost is already being connected again (it ends by
+      // itself when Windows pairs the sensor, as on 11/12/2026): a second
+      // connection on top of that one helps nobody.
+      if (_establishing || _attemptInProgress || _tearingDown || _reconnectLoopRunning) return;
       if (_connectedDevice != null && hasPmd) {
         _stopPairingWatch();
         return;
@@ -1416,12 +1586,28 @@ class PolarBleService {
       } catch (_) {
         return;
       }
-      if (paired != true || _pairingWatchTimer == null) return;
+      // Stopped, or replaced by the watch of a later connection, meanwhile.
+      if (!identical(timer, _pairingWatchTimer)) return;
+      if (paired != true) {
+        // Not paired, or not any more (the evaluator removed a pairing that
+        // did not work): what comes next is a new pairing.
+        _pairedRefusals = 0;
+        _setPairingProblem(PmdPairingProblem.notPaired);
+        return;
+      }
+      if (_pairedRefusals >= pairedRetryWaits.length) {
+        // Still watched: removing the pairing in Windows starts again.
+        _setPairingProblem(PmdPairingProblem.refusedGaveUp);
+        return;
+      }
+      // The watch started when PMD was refused: its looks count the wait.
+      if (pairingWatchEvery * ticks < pairedRetryWaits[_pairedRefusals]) return;
+      _pairedRefusals++;
       _stopPairingWatch();
       debugPrint('[POLAR DEBUG] Sensor emparejado: reconectando para el ACC');
-      _logEvent('paired_reconnect', _lastDeviceName);
+      _logEvent('paired_reconnect', 'intento $_pairedRefusals de ${pairedRetryWaits.length}');
       try {
-        await retryConnection();
+        await _retryConnection();
       } catch (e) {
         debugPrint('[POLAR DEBUG] Reconexión tras emparejar fallida: $e');
       }
@@ -1433,11 +1619,66 @@ class PolarBleService {
     _pairingWatchTimer = null;
   }
 
+  void _setPairingProblem(PmdPairingProblem? problem) {
+    if (problem == pairingProblem) return;
+    pairingProblem = problem;
+    if (problem != null) _logEvent('pairing_${problem.name}');
+  }
+
+  /// Removes the pairing of the sensor that Windows holds and connects
+  /// again: the sensor is then one Windows has not paired, and Windows asks
+  /// or the evaluator pairs it. For a pairing the sensor turns down
+  /// ([PmdPairingProblem.refused]); only the evaluator asks for it. Returns
+  /// whether it connected again.
+  Future<bool> forgetPairingAndReconnect({
+    DeviceConfiguration? configuration,
+  }) async {
+    final device = _lastDevice;
+    if (device == null) return false;
+    _stopPairingWatch();
+    _logEvent('pairing_forget_requested');
+    _userRequestedDisconnect = false;
+    // The link goes first: Windows drops it when the pairing is removed,
+    // and that must not look like a sensor lost.
+    _rememberActiveSensors();
+    await _teardownConnection();
+    try {
+      await device.disconnect(timeout: const Duration(seconds: 5));
+    } catch (_) {}
+    await _clearStaleBond(device, _lastDeviceName);
+    return retryConnection(configuration: configuration);
+  }
+
   /// PMD (ACC, ECG) is available on the connected device.
   bool get hasPmd => _pmdControlPoint != null && _pmdData != null;
 
-  /// Why PMD (ACC, ECG) is not available on the connected device, or null.
-  String? pmdProblem;
+  /// Why only the heart rate of the connected device arrives, or null.
+  PmdPairingProblem? pairingProblem;
+
+  /// [pairingProblem] in words for the evaluator, or null.
+  String? get pmdProblem => pairingProblemText(pairingProblem);
+
+  /// What to tell the evaluator about [problem]: what happens and what to
+  /// do, without a full stop at the end.
+  static String? pairingProblemText(PmdPairingProblem? problem) => switch (problem) {
+        null => null,
+        // The settings of Windows may not list a sensor that the app holds
+        // connected (it stops advertising): the way round goes with it.
+        PmdPairingProblem.notPaired => 'Solo llega el pulso: falta emparejar el sensor con Windows. Pulsa '
+            '«Permitir» en el aviso de Windows; si no lo ves, míralo en las notificaciones, junto al reloj. Si '
+            'no hay aviso, pulsa «Reintentar». Si sigue sin salir, emparéjalo a mano: «Abrir Bluetooth de '
+            'Windows» > «Agregar dispositivo»; si el sensor no está en la lista, desconéctalo en LPT, agrégalo '
+            'en Windows y vuelve a conectarlo. Al emparejarlo, las demás señales empiezan solas',
+        // «Aún»: the refusal can end by itself (after two minutes on
+        // 02/11/2026), and forgetting a pairing that was about to work is a
+        // step back.
+        PmdPairingProblem.refused => 'Solo llega el pulso: Windows tiene emparejado este sensor, pero el sensor '
+            'aún no acepta ese emparejamiento. Puede tardar un par de minutos: LPT lo reintenta solo. Si sigue '
+            'así, pulsa «Olvidar emparejamiento» y emparéjalo de nuevo',
+        PmdPairingProblem.refusedGaveUp => 'Solo llega el pulso: Windows tiene emparejado este sensor, pero el '
+            'sensor no acepta ese emparejamiento, y LPT ha dejado de reintentar. Pulsa «Olvidar emparejamiento» '
+            'y emparéjalo de nuevo',
+      };
 
   // ===========================================================================
   // PMD FEATURES
@@ -4145,6 +4386,8 @@ class PolarBleService {
     _requestedSensors.clear();
     _stopPairingWatch();
     _stopWatchdog();
+    _pairedRefusals = 0;
+    _setPairingProblem(null);
 
     if (_connectedDevice != null) {
       _logEvent('disconnected_by_user', _lastDeviceName);

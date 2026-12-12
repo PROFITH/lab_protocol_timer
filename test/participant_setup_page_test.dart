@@ -2,9 +2,11 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lab_protocol_timer/app_version.dart';
 import 'package:lab_protocol_timer/models/activity_battery.dart';
 import 'package:lab_protocol_timer/models/device_configuration.dart';
 import 'package:lab_protocol_timer/models/protocol_configuration.dart';
+import 'package:lab_protocol_timer/services/polar_ble_service.dart';
 import 'package:lab_protocol_timer/windows/window_messages.dart';
 import 'package:lab_protocol_timer/session/session_controller.dart';
 import 'package:lab_protocol_timer/setup/participant_setup_page.dart';
@@ -46,10 +48,11 @@ void main() {
     bool calibratedToday = false,
     List<String>? operators,
     List<String>? expectOperatorFields,
+    bool verityOnlyPulse = false,
   }) async {
     SessionController? started;
     var monitorOpened = 0;
-    final monitor = _FakeLiveMonitor();
+    final monitor = _FakeLiveMonitor()..verityPairing = verityOnlyPulse ? 'refused' : null;
     // What the folder, the sensors and the session are named by.
     final name = code ?? id;
     await tester.pumpWidget(const SizedBox());
@@ -150,6 +153,46 @@ void main() {
       await tester.tap(find.text('Vincular').first);
       await wait(tester, () => find.text('Vincular').evaluate().isEmpty);
     }
+    if (verityOnlyPulse) {
+      // The Verity Sense links and gives only its heart rate (Windows holds
+      // a pairing the sensor turns down): it is not ready, and the waiting
+      // room says why and what to do for as long as it lasts.
+      await wait(tester, () => find.textContaining('13/14 listos').evaluate().isNotEmpty);
+      // What is missing comes before the name of the unit: the row is short.
+      expect(find.textContaining('Conectado · Polar'), findsOneWidget);
+      expect(find.textContaining('Conectado sin ACC, PPG · Polar'), findsOneWidget);
+      expect(find.textContaining('el sensor aún no acepta ese emparejamiento'), findsOneWidget);
+      expect(find.text('Abrir Bluetooth de Windows'), findsOneWidget);
+
+      // Going on to the session names it.
+      await tester.ensureVisible(find.byKey(const Key('go_to_session')));
+      await tester.tap(find.byKey(const Key('go_to_session')));
+      await wait(tester, () => find.text('Dispositivos sin marcar').evaluate().isNotEmpty);
+      expect(find.textContaining('(conectado sin ACC, PPG)'), findsOneWidget);
+      await tester.tap(find.text('Volver'));
+      await wait(tester, () => find.text('Dispositivos sin marcar').evaluate().isEmpty);
+
+      // «Olvidar emparejamiento» has the monitor remove the pairing of
+      // Windows: the sensor is then one to pair, and that button goes.
+      await tester.ensureVisible(find.text('Olvidar emparejamiento'));
+      await tester.tap(find.text('Olvidar emparejamiento'));
+      await wait(tester, () => find.text('Olvidar emparejamiento').evaluate().isEmpty);
+      expect(monitor.retries, hasLength(1));
+      expect(monitor.retries.single, endsWith(':forget'));
+      expect(find.textContaining('Si no hay aviso, pulsa «Reintentar»'), findsWidgets);
+      await tester.ensureVisible(find.text('Abrir Bluetooth de Windows'));
+      await tester.tap(find.text('Abrir Bluetooth de Windows'));
+      await tester.pump();
+
+      // Paired in Windows (the monitor connects again by itself; here, by
+      // hand): every signal arrives and it is ready.
+      await tester.ensureVisible(find.text('Reintentar'));
+      await tester.tap(find.text('Reintentar'));
+      await wait(tester, () => find.textContaining('14/14 listos').evaluate().isNotEmpty);
+      expect(monitor.retries.last, endsWith(':retry'));
+      expect(find.text('Abrir Bluetooth de Windows'), findsNothing);
+      expect(find.textContaining('Conectado sin'), findsNothing);
+    }
     await wait(tester, () => find.textContaining('14/14 listos').evaluate().isNotEmpty);
     expect(find.textContaining('Conectado · Polar'), findsNWidgets(2));
     expect(monitor.linked.length, 2);
@@ -234,6 +277,7 @@ void main() {
       'P02',
       choose: SyncKind.jump,
       calibratedToday: true,
+      verityOnlyPulse: true,
       // The evaluators of the last session come back.
       expectOperatorFields: ['JHM', 'MDF', 'SPR'],
     );
@@ -269,6 +313,25 @@ void main() {
     final again = await startSession(tester, 'r4h_8', code: 'R4H008', calibratedToday: true);
     expect(again!.participants.single.sensors.firstWhere((s) => s.sensorId == 'polar_h10').serial, 'BEEF');
     again.dispose();
+
+    // The start screen says which build is running and opens the folder of
+    // its log. Here (a test) the app writes none, and it says so instead of
+    // doing nothing.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData.dark(),
+      home: ParticipantSetupPage(
+        onStart: (_) async {},
+        monitor: _FakeLiveMonitor(),
+        audioFactory: SilentAudio.new,
+        checkUnfinished: false,
+      ),
+    ));
+    await wait(tester, () => find.textContaining('RUN4HEALTH (base)').evaluate().isNotEmpty);
+    expect(find.text('Versión $appVersionName'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('open_log_folder')));
+    await wait(tester, () => find.textContaining('no está escribiendo su registro').evaluate().isNotEmpty);
+    expect(find.textContaining('no está escribiendo su registro'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }
@@ -278,6 +341,13 @@ void main() {
 class _FakeLiveMonitor implements MonitorLink {
   ProtocolConfiguration? configuration;
   final Map<String, String> linked = {};
+
+  /// Not null: the Verity Sense, once linked, gives only its heart rate,
+  /// for this reason (the name of a `PmdPairingProblem`).
+  String? verityPairing;
+
+  /// `<device>:<action>` of each `liveRetry` asked.
+  final List<String> retries = [];
 
   @override
   Future<dynamic> send(String method, [dynamic arguments]) async {
@@ -298,8 +368,19 @@ class _FakeLiveMonitor implements MonitorLink {
               'message': '',
               'name': linked[d.deviceId],
               'hr': linked.containsKey(d.deviceId) ? 70 : 0,
+              if (verityPairing != null && d.type == 'verity_sense' && linked.containsKey(d.deviceId)) ...{
+                'missing': ['ACC', 'PPG'],
+                'problem': PolarBleService.pairingProblemText(PmdPairingProblem.values.byName(verityPairing!)),
+                'pairing': verityPairing,
+              },
             },
         ];
+      case WindowMessages.liveRetry:
+        retries.add('${args['device_id']}:${args['action']}');
+        // Forgotten, it is one Windows has not paired; connected again once
+        // paired, it has everything.
+        verityPairing = args['action'] == 'forget' ? 'notPaired' : null;
+        return {'ok': true, 'message': 'Conectado'};
       case WindowMessages.liveScan:
         return [
           {'id': 'BLE-${args['device_id']}', 'name': 'Polar ${args['device_id']}', 'match': 1},
