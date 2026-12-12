@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.7] - 2026-12-12
+
+A participant has one code, the same everywhere: `R4H001`, `R4H002`... It is the REDCap record, the name of the participant's folder and the start of every file name, so nothing has to be matched between programs or databases. The data collection of January 2027 starts with it.
+
+### Changed
+
+- **The ID of a participant is their code.** With a protocol of a study, the code is the prefix of the study and a number of three digits, with nothing between them: `R4H001` in RUN4HEALTH (`WG001` in WEARGAP, by the same rule). The evaluator types the code or only its number: `8`, `008`, `r4h8`, `R4H_8` and `R4H-008` are all `R4H008`, and the start page says so under the field («Código del participante: R4H008»). That code is the `record_id` sent to REDCap; until now what was typed went as it was (`8`). A text that is not the prefix and a number (`P01`), and any ID in a protocol without a study, stay as typed.
+- **The folder of a participant is their code, with nothing before it**: `R4H001\D0`, where it was `R4H_<ID>\D0` (`R4H_8\D0`, or `R4H_R4H_8\D0` when the code was typed whole). The names proposed for the files of the sensors start the same way (`R4H001_D0_matrix_wnd`).
+- **A participant who started with an earlier version** stays as they were: their folder (`R4H_8`) and their REDCap record (`8`) are not touched, and a new session of theirs goes to `R4H008`. To keep one record and one folder, rename them in REDCap and on the computer before that session. Their sensors and serial numbers are still remembered for the closing visit, and a session left open is resumed with the ID and the folder it had.
+
+### Fixed
+
+- **REDCap answers from any network.** The message for «CERTIFICATE_VERIFY_FAILED: Hostname mismatch» (v1.5.6), the messages when the records of the phones cannot be sent and the README said that the UGR's REDCap only accepts connections from the university network or its VPN. It does not. The message now names what usually is behind it (a wifi that asks to sign in before letting out to the internet, or a network that cuts or diverts the connection) and what to do: open any page in the browser and try again.
+
 ## [1.5.6] - 2026-12-12
 
 After the session of 11/12/2026 (v1.5.5, which ran for 2 h 44 min with both windows without closing): the Polar H10 did not appear in the Bluetooth search, the video was recorded with the image frozen almost all the time, and the gongs did not sound.
