@@ -156,6 +156,9 @@ void main() {
       ['ax6:B2'],
       ['ax6:A1'],
     ]);
+    // The session is left open: its files are still being written, and the
+    // folder is deleted when the test ends.
+    await c.store!.close();
     c.dispose();
   });
 
@@ -198,10 +201,13 @@ void main() {
     expect(c.recalibrateAtEnd, isFalse);
     expect((await c.command('finish', {'notes': '', 'recalibrate': true})).ok, isTrue);
     expect(c.recalibrateAtEnd, isTrue);
-    for (var i = 0; i < 250 && c.closing != 'saved'; i++) {
+    // The summary is the last thing the session leaves: it says «saved»
+    // before, while it still closes its files and lists the folder.
+    for (var i = 0; i < 250 && c.summary == null; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
     expect(c.closing, 'saved');
+    expect(c.summary, isNotNull);
 
     final record = await writeCalibration(DateTime.now().toUtc(), [const CalibrationDevice('ax6', 'A1')]);
     final written = await c.keepFinalCalibration(record);
