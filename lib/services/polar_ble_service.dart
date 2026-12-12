@@ -1662,10 +1662,13 @@ class PolarBleService {
   /// do, without a full stop at the end.
   static String? pairingProblemText(PmdPairingProblem? problem) => switch (problem) {
         null => null,
+        // The settings of Windows may not list a sensor that the app holds
+        // connected (it stops advertising): the way round goes with it.
         PmdPairingProblem.notPaired => 'Solo llega el pulso: falta emparejar el sensor con Windows. Pulsa '
             '«Permitir» en el aviso de Windows; si no lo ves, míralo en las notificaciones, junto al reloj. Si '
-            'no hay aviso, pulsa «Reintentar» o emparéjalo a mano con «Abrir Bluetooth de Windows» > «Agregar '
-            'dispositivo». Al emparejarlo, las demás señales empiezan solas',
+            'no hay aviso, pulsa «Reintentar». Si sigue sin salir, emparéjalo a mano: «Abrir Bluetooth de '
+            'Windows» > «Agregar dispositivo»; si el sensor no está en la lista, desconéctalo en LPT, agrégalo '
+            'en Windows y vuelve a conectarlo. Al emparejarlo, las demás señales empiezan solas',
         // «Aún»: the refusal can end by itself (after two minutes on
         // 02/11/2026), and forgetting a pairing that was about to work is a
         // step back.

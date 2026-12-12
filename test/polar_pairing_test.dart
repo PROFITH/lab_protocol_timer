@@ -322,6 +322,8 @@ void main() {
       expect(service.pmdProblem, contains('míralo en las notificaciones'));
       expect(service.pmdProblem, contains('Si no hay aviso'));
       expect(service.pmdProblem, contains('Agregar dispositivo'));
+      // Windows may not list a sensor the app holds connected.
+      expect(service.pmdProblem, contains('desconéctalo en LPT'));
       expect(service.connectionEvents.map((e) => e.event), containsAll(['pmd_needs_pairing', 'pairing_notPaired']));
 
       await pass(tester, const Duration(minutes: 2));

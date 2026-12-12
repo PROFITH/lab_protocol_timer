@@ -46,7 +46,7 @@ serial. Without a sensor list it shows the Polar H10 and one camera.
     long as it lasts. The box opens the Bluetooth settings of Windows
     («Agregar dispositivo» pairs it by hand), connects again («Reintentar»)
     and, when Windows holds a pairing that the sensor turns down, removes it
-    («Olvidar emparejamiento»; the app never removes one by itself). The app
+    («Olvidar emparejamiento»; the app does not remove that one by itself). The app
     asks Windows whether the sensor is paired every 3 s (every 15 s after
     five minutes) and then connects again, which starts the other signals.
     A pairing the sensor turns down is tried again 12 times in about four
