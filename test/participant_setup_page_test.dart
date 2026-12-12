@@ -35,9 +35,12 @@ void main() {
         matching: find.byWidgetPredicate((w) => w is FilledButton),
       ));
 
+  /// A session of the participant typed as [id]; [code] when the ID is
+  /// typed another way than the code it stands for (`8` for `R4H008`).
   Future<SessionController?> startSession(
     WidgetTester tester,
     String id, {
+    String? code,
     SyncKind? choose,
     String? h10Serial,
     bool calibratedToday = false,
@@ -47,6 +50,8 @@ void main() {
     SessionController? started;
     var monitorOpened = 0;
     final monitor = _FakeLiveMonitor();
+    // What the folder, the sensors and the session are named by.
+    final name = code ?? id;
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(MaterialApp(
       theme: ThemeData.dark(),
@@ -67,6 +72,8 @@ void main() {
     expect(find.byKey(const ValueKey('setup_section_2_hint')), findsOneWidget);
     expect(find.byKey(const ValueKey('setup_section_3_hint')), findsOneWidget);
     expect(startButton(tester).onPressed, isNull);
+    // The protocol is of RUN4HEALTH: the ID is its code, or just the number.
+    expect(find.text('Ej. R4H001 (o solo el número)'), findsOneWidget);
 
     await tester.enterText(find.byType(TextFormField).first, id);
     await tester.pump();
@@ -74,9 +81,12 @@ void main() {
     expect(find.byKey(const ValueKey('setup_section_3_hint')), findsNothing);
     expect(startButton(tester).onPressed, isNotNull);
     // Serials and calibration wait for the waiting room.
-    expect(find.text('SENSORES DE $id'), findsNothing);
+    expect(find.text('SENSORES DE $name'), findsNothing);
     expect(find.byKey(const Key('calibrate')), findsNothing);
-    expect(find.textContaining('R4H_$id${Platform.pathSeparator}D0'), findsOneWidget);
+    // The folder is the code of the participant, with nothing before it,
+    // and an ID typed another way says which code it is.
+    expect(find.textContaining('${root.path}${Platform.pathSeparator}$name${Platform.pathSeparator}D0'), findsOneWidget);
+    expect(find.text('Código del participante: $name'), code == null ? findsNothing : findsOneWidget);
 
     if (expectOperatorFields != null) {
       for (var i = 0; i < expectOperatorFields.length; i++) {
@@ -109,7 +119,7 @@ void main() {
     await wait(tester, () => monitorOpened > 0);
     expect(find.byKey(const Key('waiting_room')), findsOneWidget);
     expect(find.byKey(const Key('calibrate')), findsOneWidget);
-    expect(find.text('SENSORES DE $id'), findsOneWidget);
+    expect(find.text('SENSORES DE $name'), findsOneWidget);
     // Day 0: the protocol's free-living set (Matrix, SENS and both AX6)
     // asks for the serial of the device the participant takes home.
     expect(find.widgetWithText(TextFormField, 'Vida libre'), findsNWidgets(4));
@@ -173,6 +183,8 @@ void main() {
     expect(devices, isNotEmpty);
     expect(devices.every((d) => d.initialized), isTrue);
     expect(DeviceConfiguration.fromJson(devices.first.toJson()).initialized, isTrue);
+    // The session, and so the REDCap record, has the code.
+    expect(started!.participants.single.participantId, name);
     return started;
   }
 
@@ -248,6 +260,15 @@ void main() {
       expect(h10.serial, id == 'P01' ? 'C0FFEE' : isNull, reason: id);
       next.dispose();
     }
+
+    // An ID typed as a number is the code of the study, and the same
+    // participant typed another way the next time is the same one: their
+    // serial comes back.
+    final numbered = await startSession(tester, '8', code: 'R4H008', h10Serial: 'BEEF', calibratedToday: true);
+    numbered!.dispose();
+    final again = await startSession(tester, 'r4h_8', code: 'R4H008', calibratedToday: true);
+    expect(again!.participants.single.sensors.firstWhere((s) => s.sensorId == 'polar_h10').serial, 'BEEF');
+    again.dispose();
     await tester.pumpWidget(const SizedBox());
   });
 }

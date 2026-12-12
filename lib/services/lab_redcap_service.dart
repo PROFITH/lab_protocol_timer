@@ -18,7 +18,7 @@ class ParticipantEntry {
 
   /// Folder of this participant's files, chosen in the session setup; null
   /// means the automatic one under the data folder
-  /// (`<root>/<study>_<participant>/<visit>`).
+  /// (`<root>/<participant code>/<visit>`).
   final String? folder;
 
   ParticipantEntry({
@@ -695,16 +695,18 @@ class LabRedCapService {
 
   /// A connection error, with what to do when it is one the evaluator can
   /// solve. «Hostname mismatch»: the server that answered showed the
-  /// certificate of another one, which is what a network outside the
-  /// university (or a wifi that asks to sign in) does with the address of
-  /// REDCap; it happened at the end of the session of 11/12/2026 and the
-  /// same computer sent the records two hours later.
+  /// certificate of another one, which is what a wifi that asks to sign in
+  /// (or a network that diverts the connection) does with any address; it
+  /// happened at the end of the session of 11/12/2026 and the same computer
+  /// sent the records two hours later. REDCap answers from any network, so
+  /// being outside the university is not the cause.
   static String describeConnectionError(Object error) {
     final text = '$error';
     if (text.contains('Hostname mismatch')) {
       return 'ha respondido otro servidor en su lugar (el certificado no es el de REDCap). Suele pasar '
-          'cuando el ordenador no está en la red de la universidad ni en su VPN, o cuando la wifi pide '
-          'iniciar sesión. Conéctalo y reintenta; los registros siguen guardados en la carpeta. [$text]';
+          'cuando la wifi pide iniciar sesión antes de dejar salir a internet, o cuando la red corta o '
+          'desvía la conexión. Abre cualquier página en el navegador para comprobarlo y reintenta; los '
+          'registros siguen guardados en la carpeta. [$text]';
     }
     return text;
   }

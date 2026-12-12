@@ -1077,7 +1077,7 @@ class _SensorDialogState extends State<_SensorDialog> {
                   decoration: _decoration(
                     'ID del sensor',
                     helper: 'Clave en el manifiesto y en el nombre de los '
-                        'archivos (R4H_03_D0_<ID>.cwa).',
+                        'archivos (R4H003_D0_<ID>.cwa).',
                   ),
                   onChanged: (_) => _idEdited = true,
                   validator: (v) {

@@ -52,7 +52,7 @@ class SavedSessionRedcap {
     if (!await file.exists()) {
       return 'En esta carpeta no hay nada pendiente de enviar ($pendingFile). Ese archivo se guarda cuando '
           'una sesión no llega a REDCap (sin conexión o con un error); elige la carpeta de la visita, por '
-          'ejemplo R4H_001${Platform.pathSeparator}D0.';
+          'ejemplo R4H001${Platform.pathSeparator}D0.';
     }
     final List<Map<String, dynamic>> records;
     try {

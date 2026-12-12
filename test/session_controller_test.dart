@@ -48,7 +48,7 @@ void main() {
   late Directory root;
   late ActivityBattery battery;
   final participants = [
-    ParticipantEntry(participantId: '001', redcapEventName: 'da_0__visita_inici_arm_1'),
+    ParticipantEntry(participantId: 'R4H001', redcapEventName: 'da_0__visita_inici_arm_1'),
   ];
 
   setUpAll(() {
@@ -127,7 +127,7 @@ void main() {
     expect((await c.command('advance')).ok, isFalse);
     expect((await c.command('start', {'video': true})).ok, isTrue);
     final dir = c.store!.path;
-    expect(dir, endsWith('R4H_001${Platform.pathSeparator}D0'));
+    expect(dir, endsWith('R4H001${Platform.pathSeparator}D0'));
     expect(active, [dir]);
     expect(monitor.methods, contains(WindowMessages.sessionStarted));
 
@@ -295,7 +295,7 @@ void main() {
 
     final saved = await UnfinishedSession.find(dir);
     expect(saved, isNotNull);
-    expect(saved!.participants.single.participantId, '001');
+    expect(saved!.participants.single.participantId, 'R4H001');
     expect(saved.battery!.protocolId, 'run4health_base');
 
     final clock2 = FakeSessionClock(DateTime.utc(2026, 10, 21, 10));

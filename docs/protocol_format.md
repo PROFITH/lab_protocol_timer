@@ -4,9 +4,9 @@
 
 The start screen goes in three numbered steps. Steps 2 and 3 are inactive (dimmed, no taps) until every participant has an ID, so each participant gets their ID before anything is assigned to them:
 
-1. **Participantes**: ID and visit of each participant (IDs cannot repeat).
+1. **Participantes**: ID and visit of each participant (IDs cannot repeat). The ID is the code of the participant, the prefix of the study and a number of three digits (`R4H001`): it is the REDCap record, the name of the participant's folder and the start of the file names. Typing only the number, or the code another way (`1`, `r4h1`, `R4H_001`), gives the same code, shown under the field (**Código del participante: R4H001**). A text that is not the study's prefix and a number, or any ID in a protocol without a study, stays as typed.
 2. **Protocolo y sensores**: the **Configuración de la sesión** block below, then a card per participant with a serial-number field for every sensor of the protocol (cameras are the session's, not a participant's), and the first activity.
-3. **Carpetas de la sesión**: only the parent folder is chosen (**Cambiar**); below it, in small type, the folders that will be created, one per participant: `<parent>/<study>_<ID>/<visit>` (for `…\test`, `…\test\R4H_1\D0` and `…\test\R4H_2\D0`).
+3. **Carpetas de la sesión**: only the parent folder is chosen (**Cambiar**); below it, in small type, the folders that will be created, one per participant: `<parent>/<participant code>/<visit>` (for `…\test`, `…\test\R4H001\D0` and `…\test\R4H002\D0`).
 
 Under the REDCap card, **Calibración** opens the calibration of the offline sensors, done by the technician before the participants arrive or after they leave (see [`calibration.md`](calibration.md)). Starting a session asks «¿Seguro que quieres empezar la sesión sin haber calibrado los sensores?» when an offline sensor of a participant has no calibration of today, and lists them.
 
@@ -19,7 +19,7 @@ The **Configuración de la sesión** block:
    - *Guardar como protocolo* stores the edited protocol on this computer under a name; *Exportar JSON* writes it to a file for another computer. *Usar en esta sesión* applies the changes to this session only.
 3. **Importar JSON** loads a protocol file (format below).
 
-The sensor list of the protocol is the layout every participant wears; the serial numbers are typed per participant in step 2. Starting a session warns if a sensor has no serial number, and remembers the setup of each participant with their own serials. When the same participant ID is typed again (closing visit), their serials come back, and for the first participant also the protocol: with the same protocol, exactly as used; with another protocol of the study, that protocol's sensor list with the serials of the sensors that have the same ID.
+The sensor list of the protocol is the layout every participant wears; the serial numbers are typed per participant in step 2. Starting a session warns if a sensor has no serial number, and remembers the setup of each participant with their own serials. When the same participant is typed again (closing visit), their serials come back (also when the first visit was run with a version before 1.5.7 under the number alone or `R4H_<number>`), and for the first participant also the protocol: with the same protocol, exactly as used; with another protocol of the study, that protocol's sensor list with the serials of the sensors that have the same ID.
 
 ## Protocol file
 

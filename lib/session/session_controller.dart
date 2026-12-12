@@ -848,7 +848,6 @@ class SessionController extends ChangeNotifier {
         if (participants.isEmpty) {
           main = await SessionStore.chooseFolder(
             root: dataRoot,
-            study: battery?.study,
             participants: participants,
           );
           folders = const {};
@@ -856,7 +855,6 @@ class SessionController extends ChangeNotifier {
           // One folder per participant; the first one is the session's.
           folders = await SessionStore.chooseFolders(
             root: dataRoot,
-            study: battery?.study,
             participants: participants,
           );
           main = folders[participants.first.participantId]!;

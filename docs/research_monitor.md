@@ -194,7 +194,7 @@ copy their files to the session folder; download those that stay on for the
 free-living days and initialise them again (an Axivity has to stop
 recording to be downloaded); start the free-living recording of a live one
 that stays on. Sensors without a serial number get the file name SAVES
-recognises (`R4H_001_D0_matrix_wnd` plus the extension).
+recognises (`R4H001_D0_matrix_wnd` plus the extension).
 
 ## Live charts
 

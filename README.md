@@ -57,17 +57,17 @@ The Windows installer and the portable zip of each version are in the [releases]
 
 ## REDCap Configuration
 
-REDCap is optional. On the start screen, **REDCap (opcional) → Conectar** asks for the API address (default `https://minerva.ugr.es/api/`, the address the UGR gives for its REDCap, which only accepts connections from the UGR network or its VPN) and the project's API token, tries them (**Probar conexión** shows the project title and its events) and keeps them on this computer. The same build works with any REDCap project: the visit list shows the events of the project the token belongs to (RUN4HEALTH's Day 0 and Day 8 until REDCap has answered once), and in a project without events the records go without `redcap_event_name`. **Quitar token** removes it.
+REDCap is optional. On the start screen, **REDCap (opcional) → Conectar** asks for the API address (default `https://minerva.ugr.es/api/`, the address the UGR gives for its REDCap; it answers from any network, without the UGR network or its VPN) and the project's API token, tries them (**Probar conexión** shows the project title and its events) and keeps them on this computer. The same build works with any REDCap project: the visit list shows the events of the project the token belongs to (RUN4HEALTH's Day 0 and Day 8 until REDCap has answered once), and in a project without events the records go without `redcap_event_name`. **Quitar token** removes it.
 
 Without a token, nothing is sent: each session is saved only in its folder, with the records in `redcap_records.json`, and **Enviar a REDCap una sesión guardada…** sends them once a token is set.
 
 ### Records from the phones (healthy_tracker)
 
-The phones cannot reach the UGR's REDCap from home, so healthy_tracker leaves its records as `healthy_tracker_*.json` files in the study's Google Drive folder, or they are copied from the phone by cable (see healthy_tracker's `docs/drive_upload.md` and `docs/export_format.md`). **Enviar a REDCap los registros del móvil (healthy_tracker)…** on the start screen sends every such file of a folder and its subfolders (for example the Drive folder synced by Google Drive for desktop), with the VPN on:
+A phone that does not send its records to REDCap itself leaves them as `healthy_tracker_*.json` files in the study's Google Drive folder, or they are copied from the phone by cable (see healthy_tracker's `docs/drive_upload.md` and `docs/export_format.md`). **Enviar a REDCap los registros del móvil (healthy_tracker)…** on the start screen sends every such file of a folder and its subfolders (for example the Drive folder synced by Google Drive for desktop):
 
 - The participant must already exist in REDCap; the app never creates a record.
 - Each new row gets the next free instance of `healthy_tracker` in its event. Rows REDCap already has, with the same type and times (to the minute), are skipped, so a file sent twice, or the same rows in a Drive file and a cable copy, add nothing. Photos (`meal_photo`) and videos (`act_video`) go to their instance unless REDCap already has a file there.
-- A file fully sent is renamed `…_enviado_<fecha>.json`. On an error (for example, no VPN) the file stays as it was and the summary says why; pressing the button again sends only what is missing.
+- A file fully sent is renamed `…_enviado_<fecha>.json`. On an error (for example, no connection) the file stays as it was and the summary says why; pressing the button again sends only what is missing.
 
 The folder chosen last is remembered on this computer (`lpt_phone_records_folder`). The code is in `lib/services/phone_records_import.dart`.
 
@@ -100,7 +100,7 @@ Ensure your REDCap project instrument contains the following field variables to 
 
 | Variable Name | Field Type | Validation / Format | Description |
 | :--- | :--- | :--- | :--- |
-| `record_id` | Text Box | — | Unique Participant ID / Record Identifier |
+| `record_id` | Text Box | — | Participant code (`R4H001`), the same text as the participant's folder |
 | `redcap_event_name` | System / Event | — | Target longitudinal arm (`da_0__visita_inici_arm_1` / `da_8__visita_final_arm_1`) |
 | `session_start_time` | Text Box | Datetime (Y-M-D H:M:S) or ISO-8601 | Global protocol session start timestamp |
 | `session_end_time` | Text Box | Datetime (Y-M-D H:M:S) or ISO-8601 | Global protocol session end timestamp |

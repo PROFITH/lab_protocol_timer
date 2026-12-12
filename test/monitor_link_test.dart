@@ -16,7 +16,7 @@ void main() {
   late Directory root;
   late ActivityBattery battery;
   final participants = [
-    ParticipantEntry(participantId: '001', redcapEventName: 'da_0__visita_inici_arm_1'),
+    ParticipantEntry(participantId: 'R4H001', redcapEventName: 'da_0__visita_inici_arm_1'),
   ];
 
   setUpAll(() {
@@ -85,7 +85,7 @@ void main() {
     final s = t.s;
     await t.c.reannounce();
     expect(s.isIdle, isTrue);
-    expect(s.participants, '001');
+    expect(s.participants, 'R4H001');
     expect(s.visit, 'Día 0');
     expect(s.operator, 'JHM');
     expect(s.activityCount, 9);
@@ -96,7 +96,7 @@ void main() {
     expect((await t.send('start', {'video': false}))['ok'], isTrue);
     await run(t.c, t.clock, 0);
     expect(s.isRunning, isTrue);
-    expect(s.sessionDir, endsWith('R4H_001${Platform.pathSeparator}D0'));
+    expect(s.sessionDir, endsWith('R4H001${Platform.pathSeparator}D0'));
     expect(s.video, isFalse);
     expect(s.phase, 'static_prep');
     expect(nextAction(s).label, 'EMPEZAR YA');
@@ -234,7 +234,7 @@ void main() {
     // The same visit can be measured again at once.
     final again = setup();
     expect((await again.send('start', {'video': false}))['ok'], isTrue);
-    expect(again.s.sessionDir, endsWith('R4H_001${Platform.pathSeparator}D0'));
+    expect(again.s.sessionDir, endsWith('R4H001${Platform.pathSeparator}D0'));
     await again.c.cancel();
     t.c.dispose();
     again.c.dispose();
