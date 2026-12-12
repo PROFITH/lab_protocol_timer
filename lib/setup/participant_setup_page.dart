@@ -18,6 +18,7 @@ import 'device_guide.dart';
 import 'device_sheet_dialog.dart';
 import 'live_connect_dialog.dart';
 import '../models/activity_battery.dart';
+import '../models/participant_code.dart';
 import '../services/lab_redcap_service.dart';
 import '../services/phone_records_import.dart';
 import '../services/protocol_library.dart';
@@ -48,12 +49,24 @@ class ParticipantFieldGroup {
   /// Participant ID whose remembered setup filled the serials.
   String? rememberedFor;
 
+  /// Prefix of the participant codes of the study of the chosen protocol
+  /// (`R4H`), asked each time because the protocol can change after the ID
+  /// is typed.
+  final String Function()? codePrefix;
+
   ParticipantFieldGroup({
     required this.controller,
     this.eventName = 'da_0__visita_inici_arm_1',
+    this.codePrefix,
   });
 
-  String get id => controller.text.trim();
+  /// What the evaluator typed, without the spaces around it.
+  String get typed => controller.text.trim();
+
+  /// The code of the participant: what was typed, written the one way of
+  /// the study (`8` and `R4H_8` are `R4H008`). It is the REDCap record, the
+  /// folder and the start of the file names.
+  String get id => ParticipantCode.normalize(controller.text, codePrefix?.call());
 
   TextEditingController serialOf(String sensorId, {String initial = ''}) =>
       serials.putIfAbsent(sensorId, () => TextEditingController(text: initial));
@@ -396,14 +409,22 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
     await _loadCalibration();
   }
 
-  /// Where the files of [group] go: `<root>/<study>_<ID>/<visit>` under
-  /// the parent folder.
+  /// What to type as the ID: the code of the study of the chosen protocol
+  /// (`R4H001`), or just its number.
+  String get _codeHint {
+    final prefix = SessionStore.studyCode(_battery?.study);
+    return prefix.isEmpty
+        ? 'Ej. 001'
+        : 'Ej. ${ParticipantCode.normalize('1', prefix)} (o solo el número)';
+  }
+
+  /// Where the files of [group] go: `<root>/<participant code>/<visit>`
+  /// under the parent folder.
   String _folderOf(ParticipantFieldGroup group) {
     final root = _dataRoot ?? '...';
     final id = group.id.isEmpty ? '<ID>' : group.id;
     return SessionStore.defaultFolder(
       root,
-      _battery?.study,
       ParticipantEntry(participantId: id, redcapEventName: group.eventName),
     );
   }
@@ -807,6 +828,7 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
     final group = ParticipantFieldGroup(
       controller: TextEditingController(text: initialId),
       eventName: initialEvent ?? _eventOptions.keys.first,
+      codePrefix: () => SessionStore.studyCode(_battery?.study),
     );
     group.controller.addListener(() => _onParticipantIdChanged(group));
     setState(() => _participants.add(group));
@@ -1377,16 +1399,24 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
             ),
             decoration: _decoration(
               label: 'ID / CÓDIGO *',
-              hint: 'Ej. 1, 2, 3,...',
+              hint: _codeHint,
               icon: Icons.person_pin_rounded,
             ),
             validator: (val) {
-              final id = (val ?? '').trim();
+              final id = ParticipantCode.normalize(val ?? '', item.codePrefix?.call());
               if (id.isEmpty) return 'Requerido';
               if (_participants.where((p) => p.id == id).length > 1) return 'ID repetido';
               return null;
             },
           ),
+          if (item.typed.isNotEmpty && item.id != item.typed) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Código del participante: ${item.id}',
+              key: ValueKey('participant-code-$index'),
+              style: TextStyle(color: _accent, fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+          ],
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
             // Built again when the visits of the project change.
@@ -2138,7 +2168,7 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
                                 Center(
                                   child: Tooltip(
                                     message: 'Para una sesión que se guardó sin llegar a REDCap: elige su carpeta '
-                                        '(por ejemplo R4H_001\\D0) y se envía lo que quedó pendiente.',
+                                        '(por ejemplo R4H001\\D0) y se envía lo que quedó pendiente.',
                                     child: TextButton.icon(
                                       onPressed: _sendingSaved ? null : _sendSavedSession,
                                       style: TextButton.styleFrom(foregroundColor: context.pal.on60),

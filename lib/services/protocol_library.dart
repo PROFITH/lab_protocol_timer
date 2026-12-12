@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/activity_battery.dart';
+import '../models/participant_code.dart';
+import '../session/session_store.dart';
 import 'lab_redcap_service.dart';
 
 /// Session setup remembered for a participant, so that the closing visit
@@ -97,7 +99,13 @@ class ProtocolLibrary {
     await prefs.setString(_customKey, jsonEncode(all));
   }
 
-  /// Setups of every participant, by participant ID.
+  /// Setups of every participant, by participant code.
+  ///
+  /// A setup kept by a version before 1.5.7 is under the ID as it was typed
+  /// then (`8`, `R4H_8`). It is also given under the code that ID stands
+  /// for in the study of its protocol (`R4H008`), so the closing visit of a
+  /// participant who started with one of those versions still gets their
+  /// serials back; of two setups of one code, the last one saved.
   static Future<Map<String, RememberedSetup>> loadRemembered() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_rememberedKey);
@@ -112,7 +120,13 @@ class ProtocolLibrary {
         // Ignore entries that no longer parse.
       }
     });
-    return setups;
+    final byCode = <String, RememberedSetup>{};
+    setups.forEach((id, setup) {
+      final code = ParticipantCode.normalize(id, SessionStore.studyCode(setup.battery.study));
+      final other = byCode[code];
+      if (other == null || setup.savedAt.isAfter(other.savedAt)) byCode[code] = setup;
+    });
+    return {...setups, ...byCode};
   }
 
   /// Keeps the setup of each participant: [battery] with that participant's

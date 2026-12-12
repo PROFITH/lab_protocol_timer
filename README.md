@@ -100,7 +100,7 @@ Ensure your REDCap project instrument contains the following field variables to 
 
 | Variable Name | Field Type | Validation / Format | Description |
 | :--- | :--- | :--- | :--- |
-| `record_id` | Text Box | — | Unique Participant ID / Record Identifier |
+| `record_id` | Text Box | — | Participant code (`R4H001`), the same text as the participant's folder |
 | `redcap_event_name` | System / Event | — | Target longitudinal arm (`da_0__visita_inici_arm_1` / `da_8__visita_final_arm_1`) |
 | `session_start_time` | Text Box | Datetime (Y-M-D H:M:S) or ISO-8601 | Global protocol session start timestamp |
 | `session_end_time` | Text Box | Datetime (Y-M-D H:M:S) or ISO-8601 | Global protocol session end timestamp |

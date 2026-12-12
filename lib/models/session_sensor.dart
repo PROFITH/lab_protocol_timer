@@ -594,7 +594,7 @@ class SensorsAfterSession {
       ];
 
   /// File name (without extension) for a sensor without a serial number,
-  /// from the session folder (`…/R4H_001/D0` → `R4H_001_D0_matrix_wnd`).
+  /// from the session folder (`…/R4H001/D0` → `R4H001_D0_matrix_wnd`).
   static String? fileNameFor(SessionSensor sensor, String? sessionDir) {
     if (sessionDir == null) return null;
     final parts =

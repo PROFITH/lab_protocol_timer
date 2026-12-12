@@ -18,7 +18,7 @@ class ParticipantEntry {
 
   /// Folder of this participant's files, chosen in the session setup; null
   /// means the automatic one under the data folder
-  /// (`<root>/<study>_<participant>/<visit>`).
+  /// (`<root>/<participant code>/<visit>`).
   final String? folder;
 
   ParticipantEntry({

@@ -87,7 +87,7 @@ Future<void> runSelfTest({
   final builtIns = await ProtocolLibrary.loadBuiltIns();
   final battery = builtIns.firstWhere((b) => b.protocolId == 'run4health_base');
   final configuration = protocolConfigurationFor(battery, [
-    ParticipantEntry(participantId: 'R4H_99', redcapEventName: 'da_0__visita_inici_arm_1'),
+    ParticipantEntry(participantId: 'R4H099', redcapEventName: 'da_0__visita_inici_arm_1'),
   ]);
   debugPrint('[SELFTEST] Abriendo el Research Monitor...');
   await open(configuration);
