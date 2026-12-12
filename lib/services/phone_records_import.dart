@@ -65,9 +65,9 @@ class PhoneFileResult {
 /// `healthy_tracker_export`, described in healthy_tracker's
 /// docs/export_format.md), sent to REDCap from this computer.
 ///
-/// The UGR's REDCap only accepts connections from its network or VPN, so the
-/// phones leave these files in the study's Google Drive folder, or they are
-/// copied by cable. Their rows have no instance number: each new row gets the
+/// A phone that does not send its records to REDCap itself leaves these
+/// files in the study's Google Drive folder, or they are copied by cable.
+/// Their rows have no instance number: each new row gets the
 /// next free instance of `healthy_tracker`, and rows REDCap already has (same
 /// type and same times, to the minute) are skipped, so sending a file twice,
 /// or two files with the same rows, duplicates nothing. A file whose rows and
@@ -484,9 +484,9 @@ class PhoneRecordsImport {
           .post(Uri.parse(url), headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: {'token': token, ...body})
           .timeout(const Duration(seconds: 60));
     } on TimeoutException {
-      throw _RedcapError('REDCap no contesta en $url (¿hay conexión con la red de la UGR o la VPN?).');
+      throw _RedcapError('REDCap no contesta en $url (¿hay conexión a internet?).');
     } catch (e) {
-      throw _RedcapError('No se pudo conectar con $url (¿hay conexión con la red de la UGR o la VPN?): $e');
+      throw _RedcapError('No se pudo conectar con $url (¿hay conexión a internet?): $e');
     }
     Object? data;
     try {
