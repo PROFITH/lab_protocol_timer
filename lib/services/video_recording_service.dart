@@ -4,12 +4,16 @@ import 'dart:math' as math;
 import 'dart:ui' show Size;
 import 'package:camera/camera.dart';
 import 'package:camera_windows/audio_inputs.dart';
+import 'package:camera_windows/frame_monitor.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:path_provider/path_provider.dart';
 import 'package:path_provider_windows/path_provider_windows.dart';
 import 'package:disk_space_2/disk_space_2.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'video_file_check.dart';
+import 'video_frame_watch.dart';
 import 'video_growth_watchdog.dart';
 
 /// Video quality. Windows encodes H.264 at a constant rate, so the file size
@@ -47,6 +51,15 @@ class VideoLogEntry {
   /// has completed.
   final DateTime? recordingEndTime;
 
+  /// What the image of the camera did while this video was recorded, when
+  /// it was watched. It does not go into the video log (SAVES reads its
+  /// columns): it goes into the session events and the summary.
+  final VideoImageReport? imageReport;
+
+  /// What the saved file holds (how long its picture and sound last),
+  /// checked right after saving it.
+  final VideoFileCheck? fileCheck;
+
   VideoLogEntry({
     required this.filePath,
     this.cameraId = '',
@@ -54,7 +67,28 @@ class VideoLogEntry {
     required this.activityIndex,
     required this.recordingStartTime,
     this.recordingEndTime,
+    this.imageReport,
+    this.fileCheck,
   });
+
+  /// What is wrong with this video, in words for the evaluator: an image
+  /// that was stopped while recording, or a file that does not hold what
+  /// was recorded. Empty when the video is good (or was not checked).
+  List<String> get problems => [
+        if (imageReport case final image? when !image.ok) image.summary,
+        ...?fileCheck?.problems,
+      ];
+
+  /// The checks of this video in one line, for the session log; null when
+  /// nothing was checked.
+  String? get checkSummary {
+    final parts = [
+      if (imageReport case final image?) image.summary,
+      if (fileCheck case final file?) 'archivo: ${file.summary}',
+      if (fileCheck case final file? when !file.ok && file.info != null) 'PROBLEMAS: ${file.problems.join('; ')}',
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
 
   Duration? get duration {
     if (recordingEndTime == null) {
@@ -292,6 +326,20 @@ class VideoRecordingService {
   /// still moves). Only on Windows.
   final ValueNotifier<String?> recordingStalled = ValueNotifier(null);
 
+  /// Not null while the image the camera delivers is frozen or jumps: what
+  /// happens, in words. The camera gives no error then (Windows goes on
+  /// delivering the last picture of a phone that froze) and the video is
+  /// recorded just as frozen, so only this tells. Only on Windows.
+  final ValueNotifier<String?> imageFrozen = ValueNotifier(null);
+
+  final VideoFrameWatch _frameWatch = VideoFrameWatch();
+  Timer? _frameTimer;
+  bool _readingFrames = false;
+  bool _frameMonitorMissing = false;
+
+  /// Size of the file being recorded, as last seen.
+  int? _recordingSize;
+
   final VideoGrowthWatchdog _watchdog = VideoGrowthWatchdog();
   Timer? _watchTimer;
   Set<String> _filesBeforeRecording = const {};
@@ -498,6 +546,7 @@ class VideoRecordingService {
       _isInitialized = true;
 
       _controller!.addListener(_onControllerValueChanged);
+      _startFrameWatch();
 
       debugPrint(
         '[VIDEO] Cámara inicializada correctamente: '
@@ -586,6 +635,8 @@ class VideoRecordingService {
       // refuse to record with audio. Without it the encoder keeps its own.
     );
     _videoBitrate = bitrate;
+    // A camera opened again counts its images from zero.
+    _frameWatch.restartCounts();
 
     debugPrint(
       '[VIDEO] CameraController creado '
@@ -630,6 +681,59 @@ class VideoRecordingService {
     audioUnavailable = !enableAudio;
     _isInitialized = true;
     _controller!.addListener(_onControllerValueChanged);
+    _startFrameWatch();
+  }
+
+  // ===========================================================================
+  // LA IMAGEN: ¿CAMBIA?
+  // ===========================================================================
+
+  void _startFrameWatch() {
+    if (!Platform.isWindows || _frameMonitorMissing) return;
+    _frameTimer ??= Timer.periodic(const Duration(seconds: 1), (_) => _readFrames());
+  }
+
+  void _stopFrameWatch() {
+    _frameTimer?.cancel();
+    _frameTimer = null;
+    if (imageFrozen.value != null) imageFrozen.value = null;
+  }
+
+  /// Reads what the camera has delivered and tells when its image stops
+  /// changing or moves again.
+  Future<void> _readFrames() async {
+    if (_readingFrames) return;
+    final controller = _controller;
+    // No camera for a moment while it is opened again.
+    if (controller == null || !_isInitialized || !controller.value.isInitialized) return;
+    _readingFrames = true;
+    try {
+      final stats = await CameraWindowsFrameMonitor.stats(controller.cameraId);
+      if (!identical(controller, _controller)) return;
+      final now = DateTime.now();
+      final name = cameraId.isEmpty ? 'cámara' : cameraId;
+      if (_frameWatch.update(stats, now)) {
+        debugPrint('[VIDEO] $name: ${_frameWatch.problem ?? 'la imagen vuelve a moverse'}.');
+      }
+      imageFrozen.value = _frameWatch.problem;
+      final line = _frameWatch.takeLine(
+        now,
+        every: _isRecording ? const Duration(minutes: 1) : const Duration(minutes: 5),
+      );
+      if (line != null) {
+        final size = _recordingSize;
+        debugPrint('[VIDEO] $name · $line'
+            '${!_isRecording ? '' : size == null ? ' · grabando' : ' · archivo ${(size / 1e6).toStringAsFixed(0)} MB'}');
+      }
+    } on MissingPluginException {
+      // A camera plugin without the frame monitor: nothing to watch.
+      _frameMonitorMissing = true;
+      _stopFrameWatch();
+    } catch (_) {
+      // A reading that fails is skipped; the next one comes in a second.
+    } finally {
+      _readingFrames = false;
+    }
   }
 
   /// Inicia la grabación. Si Windows no consigue grabar con audio o a la
@@ -772,6 +876,7 @@ class VideoRecordingService {
       // No garantiza correspondencia exacta con el primer fotograma del vídeo.
       _currentRecordingStartTime = DateTime.now().toUtc();
       _isRecording = true;
+      _frameWatch.startRecording(DateTime.now());
       _startWatching();
 
       debugPrint(
@@ -822,6 +927,9 @@ class VideoRecordingService {
       final xFile = await _controller!.stopVideoRecording();
       final endTime = DateTime.now().toUtc();
       _isRecording = false;
+      // Null off Windows and when the camera was never watched.
+      final watched = _frameWatch.endRecording(DateTime.now());
+      final imageReport = _frameTimer == null ? null : watched;
 
       final timeStr = endTime.toIso8601String().replaceAll(':', '-').split('.').first;
       final String destinationPath;
@@ -849,14 +957,27 @@ class VideoRecordingService {
 
       final savedFile = await _moveFile(File(xFile.path), destinationPath);
 
+      // What the file holds, read from its index: a video much shorter
+      // than the session (10/11/2026) or without sound is told now, with
+      // the participant still in the laboratory.
+      final startTime = _currentRecordingStartTime;
+      final fileCheck = await VideoFileCheck.run(
+        savedFile.path,
+        expected: startTime == null ? null : endTime.difference(startTime),
+        audioExpected: !audioUnavailable,
+      );
+
       final logEntry = VideoLogEntry(
         filePath: savedFile.path,
         cameraId: cameraId,
         participantId: participantSummary,
         activityIndex: totalActivities,
-        recordingStartTime: _currentRecordingStartTime ?? endTime,
+        recordingStartTime: startTime ?? endTime,
         recordingEndTime: endTime,
+        imageReport: imageReport,
+        fileCheck: fileCheck,
       );
+      debugPrint('[VIDEO] ${cameraId.isEmpty ? 'cámara' : cameraId}: ${logEntry.checkSummary}.');
 
       recordedVideoLogs.add(logEntry);
       _currentRecordingStartTime = null;
@@ -917,6 +1038,7 @@ class VideoRecordingService {
     _watchTimer = null;
     if (_recordingFile != null) _claimedFiles.remove(_recordingFile);
     _recordingFile = null;
+    _recordingSize = null;
     if (recordingStalled.value != null) recordingStalled.value = null;
   }
 
@@ -936,6 +1058,7 @@ class VideoRecordingService {
     try {
       size = File(_recordingFile!).lengthSync();
     } catch (_) {}
+    _recordingSize = size;
     final now = DateTime.now();
     if (!_watchdog.update(size, now)) return;
     if (_watchdog.stalled) {
@@ -989,6 +1112,7 @@ class VideoRecordingService {
 
   Future<void> dispose() async {
     _stopWatching();
+    _stopFrameWatch();
     if (_isRecording) {
       try {
         await _controller?.stopVideoRecording();

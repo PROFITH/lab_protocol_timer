@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -6,10 +7,52 @@ import 'package:path_provider/path_provider.dart';
 import '../app_version.dart';
 
 String? _directory;
+DateTime? _startedAt;
 
 /// Folder of the log: `<app data>\logs` (on Windows,
 /// `%APPDATA%\com.example\training_timer\logs`).
 String? get appLogDirectory => _directory;
+
+/// When this window of the app began to write its log; null if it does not.
+DateTime? get appLogStartedAt => _startedAt;
+
+/// Writes to [target] what the app (its two windows) logged from [from]
+/// on: the lines of the `lpt_<date>.log` files of [directory] (the log
+/// folder by default) with that time or a later one, in order. A session
+/// keeps so, in its own folder, what happened with its sensors and its
+/// camera. Returns how many lines it wrote (0: nothing to copy, no file).
+/// It never throws.
+int copyAppLogSince(DateTime from, File target, {String? directory}) {
+  final folder = directory ?? _directory;
+  if (folder == null) return 0;
+  try {
+    final files = Directory(folder).listSync().whereType<File>().where((f) {
+      final name = f.path.split(Platform.pathSeparator).last;
+      return name.startsWith('lpt_') && name.endsWith('.log');
+    }).toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
+    final lines = <String>[];
+    for (final file in files) {
+      // A file not touched since then has nothing of this session.
+      if (file.lastModifiedSync().isBefore(from.subtract(const Duration(minutes: 1)))) continue;
+      var keep = false;
+      final text = utf8.decode(file.readAsBytesSync(), allowMalformed: true);
+      for (final line in const LineSplitter().convert(text)) {
+        // «2026-12-11T19:20:59.123456 [w1] …»; a line without a time (the
+        // rest of an error) goes with the one before.
+        final space = line.indexOf(' ');
+        final time = space < 19 ? null : DateTime.tryParse(line.substring(0, space));
+        if (time != null) keep = !time.isBefore(from);
+        if (keep) lines.add(line);
+      }
+    }
+    if (lines.isEmpty) return 0;
+    target.writeAsStringSync('${lines.join('\n')}\n', flush: true);
+    return lines.length;
+  } catch (_) {
+    return 0;
+  }
+}
 
 /// Starts writing to `lpt_<date>.log` what goes through debugPrint and the
 /// uncaught errors, with the window ([windowId]) on each line. Kept 14 days.
@@ -22,6 +65,7 @@ String? get appLogDirectory => _directory;
 /// crash of the app loses nothing, only a power cut could.
 Future<void> startAppLog(int windowId) async {
   if (!(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) return;
+  _startedAt = DateTime.now();
   try {
     final base = await getApplicationSupportDirectory();
     final dir = Directory('${base.path}${Platform.pathSeparator}logs')..createSync(recursive: true);

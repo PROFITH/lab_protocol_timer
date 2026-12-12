@@ -48,9 +48,12 @@ class WindowMessages {
   static const String liveDevices = 'live_devices';
 
   /// Searches the Bluetooth for a live device from the waiting room:
-  /// `{device_id, action: 'start' | 'results' | 'stop'}`; answers the
-  /// units found, best first: `[{id, name, match}]` (`match`: 0 serial in
-  /// the name, 1 right type, 2 another Polar, 3 anything else).
+  /// `{device_id, action: 'start' | 'results' | 'stop'}`; answers what the
+  /// search dialog shows (`BleSearchReport.toJson`): `{entries: [{id, name,
+  /// match, rssi, system}], status, problem, missing, advice}`, the units
+  /// best first (`match`: 0 the unit of the device sheet, 1 right type,
+  /// 2 another Polar, 3 anything else). Until v1.5.5 it answered the list
+  /// of units alone, which the dialog still reads.
   static const String liveScan = 'live_scan';
 
   /// Links a live device to a unit found: `{device_id, ble_id}`; answers

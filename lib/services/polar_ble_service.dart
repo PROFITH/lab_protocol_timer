@@ -6,6 +6,7 @@ import 'package:universal_ble/universal_ble.dart';
 
 import '../models/polar_hr_sample.dart';
 import '../models/device_configuration.dart';
+import 'ble_scanner.dart';
 import 'pmd_clock.dart';
 import 'protocol_context_timeline.dart';
 
@@ -392,17 +393,8 @@ class PolarBleService {
     return Duration(microseconds: delay);
   }
 
-  // ===========================================================================
-  // SCAN
-  // ===========================================================================
-
-  final _scanStreamController =
-      StreamController<List<BleDevice>>.broadcast();
-
-  Stream<List<BleDevice>> get scanStream =>
-      _scanStreamController.stream;
-
-  final Map<String, BleDevice> _discoveredDevices = {};
+  // The Bluetooth search is not this sensor's: it is one for the whole app
+  // ([BleScanner]). A connection of this sensor only pauses it.
 
   bool get isConnected =>
       _connectedDevice != null;
@@ -1095,37 +1087,6 @@ class PolarBleService {
   }
 
   // ===========================================================================
-  // SCAN
-  // ===========================================================================
-
-  Future<void> startScan() async {
-    _discoveredDevices.clear();
-
-    UniversalBle.onScanResult = (device) {
-      _discoveredDevices[device.deviceId] = device;
-
-      if (!_scanStreamController.isClosed) {
-        _scanStreamController.add(
-          _discoveredDevices.values.toList(),
-        );
-      }
-    };
-
-    await UniversalBle.startScan();
-  }
-
-  Future<void> stopScan() async {
-    try {
-      UniversalBle.onScanResult = null;
-      await UniversalBle.stopScan();
-    } catch (e) {
-      debugPrint(
-        '[POLAR DEBUG] Error deteniendo scan: $e',
-      );
-    }
-  }
-
-  // ===========================================================================
   // CONNECT
   // ===========================================================================
 
@@ -1189,9 +1150,12 @@ class PolarBleService {
 
     _establishing = true;
 
-    try {
-      await stopScan();
+    // The search of the app stops while this sensor connects (the radio
+    // does one thing at a time better) and goes on afterwards if a window
+    // still has it open, for this sensor or for another one.
+    final resumeScan = await BleScanner.instance.pause('conexión con $name');
 
+    try {
       for (var pass = 0; pass < 2; pass++) {
         try {
           _setStatus(
@@ -1281,6 +1245,7 @@ class PolarBleService {
       return false;
     } finally {
       _establishing = false;
+      resumeScan();
     }
   }
 
@@ -4526,7 +4491,6 @@ class PolarBleService {
     await _ppiStreamController.close();
     await _gyroStreamController.close();
     await _magStreamController.close();
-    await _scanStreamController.close();
   }
 
   // ===========================================================================

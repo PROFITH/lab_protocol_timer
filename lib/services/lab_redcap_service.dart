@@ -689,7 +689,23 @@ class LabRedCapService {
       return 'REDCap respondió ${response.statusCode}: ${response.body}';
     } catch (e) {
       debugPrint('[REDCAP] Excepción: $e');
-      return 'No se pudo conectar con REDCap: $e';
+      return 'No se pudo conectar con REDCap: ${describeConnectionError(e)}';
     }
+  }
+
+  /// A connection error, with what to do when it is one the evaluator can
+  /// solve. «Hostname mismatch»: the server that answered showed the
+  /// certificate of another one, which is what a network outside the
+  /// university (or a wifi that asks to sign in) does with the address of
+  /// REDCap; it happened at the end of the session of 11/12/2026 and the
+  /// same computer sent the records two hours later.
+  static String describeConnectionError(Object error) {
+    final text = '$error';
+    if (text.contains('Hostname mismatch')) {
+      return 'ha respondido otro servidor en su lugar (el certificado no es el de REDCap). Suele pasar '
+          'cuando el ordenador no está en la red de la universidad ni en su VPN, o cuando la wifi pide '
+          'iniciar sesión. Conéctalo y reintenta; los registros siguen guardados en la carpeta. [$text]';
+    }
+    return text;
   }
 }

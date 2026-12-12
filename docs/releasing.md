@@ -6,7 +6,7 @@ On 4 December 2026 the app closed on every laboratory computer when the Research
 
 1. **A release is a pre-release until it has been tried on a laboratory computer.** `release-windows.yml` publishes every build as a pre-release. The latest release (what the laboratory installs) changes only through `promote-release.yml`, after the check below.
 2. **What is tried is what is installed.** A pre-release is promoted as it is, never rebuilt. If it fails, it stays a pre-release and the fix gets a new version number.
-3. **The tools are pinned.** Flutter is fixed in `release-windows.yml` (`FLUTTER_VERSION`) and the packages are those of `pubspec.lock` (`flutter pub get --enforce-lockfile`). A new Flutter is a change like any other: its own pull request, pre-release and check.
+3. **The tools are pinned.** Flutter is fixed in `release-windows.yml` (`FLUTTER_VERSION`) and the packages are those of `pubspec.lock` (`flutter pub get --enforce-lockfile`). A new Flutter is a change like any other: its own pull request, pre-release and check. The machine that builds cannot be pinned: it is GitHub's (`windows-latest`) and its image, with its compiler, changes about once a week. The log of every build says which image it ran on, and the self-test runs on each one. The image of 7 December 2026 no longer had `unzip`, which the Flutter step needs when Flutter is not in the cache (the first build of a new branch): the workflow now brings its own.
 4. **No new version on a session day.** Install a new version on the laboratory computers at least the day before, do the check, and keep the installer of the version that was in use (`lab_protocol_timer_setup_<version>.exe`) to go back with it.
 
 ## Publishing a version

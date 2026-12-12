@@ -54,6 +54,46 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # flutter-action unpacks the Flutter SDK with «unzip» when it is not in
+      # the cache, which is the first build of every new branch. The runner
+      # image of 7 December 2026 (Git 2.56.1.windows.2) no longer has unzip:
+      # the build of the pull request passed with the cache of its base
+      # branch and the release of v1.5.6 from the branch failed at once.
+      # 7-Zip is part of the image; tar is part of Windows.
+      - name: unzip for flutter-action (the runner image has none)
+        shell: bash
+        run: |
+          if command -v unzip >/dev/null 2>&1; then
+            echo "unzip: $(command -v unzip)"
+            exit 0
+          fi
+          shims="$RUNNER_TEMP/shims"
+          mkdir -p "$shims"
+          cat > "$shims/unzip" <<'EOF'
+          #!/usr/bin/env bash
+          # Stand-in for «unzip [-q] [-o] <zip> -d <folder>», which is all
+          # flutter-action asks for.
+          set -eu
+          archive=""
+          dest="."
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -d) dest="$2"; shift 2 ;;
+              -*) shift ;;
+              *) archive="$1"; shift ;;
+            esac
+          done
+          [ -n "$archive" ] || { echo "unzip (stand-in): no archive given" >&2; exit 2; }
+          mkdir -p "$dest"
+          if command -v 7z >/dev/null 2>&1; then
+            exec 7z x -y -bso0 -bsp0 "-o$dest" "$archive"
+          fi
+          exec "${SYSTEMROOT:-${WINDIR:-C:/Windows}}/System32/tar.exe" -xf "$archive" -C "$dest"
+          EOF
+          chmod +x "$shims/unzip"
+          (cygpath -w "$shims" 2>/dev/null || echo "$shims") >> "$GITHUB_PATH"
+          echo "No unzip on this runner: stand-in written to $shims"
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable

@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.6] - 2026-12-12
+
+After the session of 11/12/2026 (v1.5.5, which ran for 2 h 44 min with both windows without closing): the Polar H10 did not appear in the Bluetooth search, the video was recorded with the image frozen almost all the time, and the gongs did not sound.
+
+### Fixed
+
+- **The gongs did not sound on the laboratory computer.** The start and end gongs were OGG files, which Windows only opens with an extension that is not on every computer; there the app waited 30 s for each, gave up and ran the session without them, with nothing on the screen. They are now WAV, like the beeps that did sound, and a sound that cannot be loaded is replaced by a beep instead of silence.
+- **One Bluetooth search for the whole app.** The Bluetooth plugin has a single search and each Polar sensor started and stopped it on its own: linking or reconnecting one sensor stopped the search open for another, which then stayed on «Buscando…». The search now belongs to the dialog that is open, a connection only pauses it, and it starts again every 10 s (the Windows plugin passes on the first advertisement of each device and almost none after it, and never a device whose first packet heard was not connectable). It also lists the units Windows already holds connected, which do not advertise and no search can see.
+
+### Added
+
+- **The search says what it sees and what to check.** «Buscando… 12 s · 9 dispositivos Bluetooth a la vista, 2 Polar», the signal of each unit, and the unit of the device sheet recognised by its Bluetooth address even before its name arrives. When that unit has not appeared after 8 s, the dialog says so and lists what to check, most likely first (H10: electrodes wet and on the skin, another phone, watch or computer holding it, sensor off the strap for 30 s, battery). Bluetooth turned off is said. The log of the app keeps every device seen. With v1.5.5 nothing was recorded, so why the H10 did not appear on 11/12 cannot be known.
+- **A frozen camera image is told at once.** A phone used as the camera (DroidCam) can freeze and Windows goes on delivering its last picture: the camera gives no error, the video file keeps growing (its sound goes on) and the session is recorded with a still image. The camera plugin now counts the images of each camera and whether each differs from the one before. When the image has not changed for 10 s (or changes fewer than 3 times a second), the monitor shows it in red over the video and on the camera («La imagen de la cámara está parada desde hace 25 s»), with what to look at, and `session_events.csv` gets `video_frozen`, then `video_moving`. The camera can be opened again by hand from there. The log keeps a line a minute with the images received and how many were different.
+- **Every video is checked when it is saved.** How long the image was stopped while it was recorded, and what the file holds, read from its index: how long its picture and its sound last, how many images, the longest gap between two. A video much shorter than the session (10/11: 1 s of video in 33 min), without sound, with gaps or with the image stopped goes into `session_events.csv` (`video_check`) and in red into the summary of the session: «Vídeo guardado, PERO REVÍSALO antes de que se vaya el participante».
+- **«Comprobar un vídeo grabado…»** on the start page does the same check for any video already recorded, without opening it and without taking it out of the computer, and adds what the picture takes minute by minute.
+- **The session folder keeps the log and the version of the app.** `lpt_log_<stamp>.log` in each participant's folder has what the app logged while that session was prepared and run (the Bluetooth search and links, the camera, the errors); `session_manifest.json` (`software`) and `session_state.json` (`app_version`) say which build wrote them. On 11/12 the session files did not say either.
+- **REDCap answered by another server.** «CERTIFICATE_VERIFY_FAILED: Hostname mismatch» at the end of a session now says what it usually is (the computer is outside the university network or its VPN, or the wifi asks to sign in) and that the records stay in the folder to be sent later.
+
 ## [1.5.5] - 2026-12-04
 
 ### Fixed
