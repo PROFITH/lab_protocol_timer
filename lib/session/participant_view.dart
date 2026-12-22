@@ -439,6 +439,8 @@ class _PhaseBody extends StatelessWidget {
     final moving = phase == SessionPhase.main && engine.isRunning;
     final instructions = plan.instructions;
     final text = switch (phase) {
+      SessionPhase.prep || SessionPhase.post when plan.standsUpToJump(phase) =>
+        'Ponte de pie, con sitio alrededor, para dar un salto.',
       SessionPhase.prep => instructions == null
           ? 'Cuando suene la señal, empieza.'
           : 'Cuando suene la señal: $instructions',

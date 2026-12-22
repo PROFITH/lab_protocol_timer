@@ -38,6 +38,7 @@ See the base protocols in [`../assets/protocols/`](../assets/protocols/) and [`b
 | `activities[].compendium_code`, `met` | no | Five-digit 2024 Compendium code and its MET |
 | `activities[].duration_seconds` | no | Main-phase duration; when missing, the Research Monitor duration is used |
 | `activities[].prep_seconds`, `post_seconds` | no | Static phases before and after; when missing, the Research Monitor values |
+| `activities[].sync_before`, `sync_after` | no | `clap`, `jump` or `none` in the static phase before / after (16 s or more); when missing, what `sync.auto` says |
 | `activities[].wait_before` | no | `true`: the session waits (lap) before this activity until the evaluator starts it, also with `lap_mode` false. For a change of machine or place |
 | `activities[].faces` | no | Calibration: box faces announced during the main phase (default 6) |
 | `activities[].notes` | no | Notes for the evaluators, not read aloud |

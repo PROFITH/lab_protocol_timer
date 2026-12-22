@@ -117,7 +117,7 @@ void main() {
       expect(lab.any((a) => a.name.contains('Cooper')), isFalse);
       expect(lab.any((a) => a.name.contains('6 minutos')), isFalse);
       expect(r4h.sync.kind, SyncKind.clap);
-      expect(r4h.sync.auto, AutoSync.everyStatic);
+      expect(r4h.sync.auto, AutoSync.marked);
       for (final a in lab) {
         expect(a.instructions, isNotNull, reason: a.name);
         expect(activityAnimations, contains(a.animation), reason: a.name);

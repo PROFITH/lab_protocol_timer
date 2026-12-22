@@ -1,6 +1,6 @@
 {
   "protocol_id": "run4health_day8_base",
-  "protocol_version": "3",
+  "protocol_version": "4",
   "title": "RUN4HEALTH (base), día 8",
   "study": "RUN4HEALTH",
   "moments": [
@@ -8,7 +8,7 @@
   ],
   "sync": {
     "kind": "clap",
-    "auto": "every_static"
+    "auto": "marked"
   },
   "ask_rpe": true,
   "lap_mode": false,
@@ -18,6 +18,8 @@
       "compendium_code": "07011",
       "met": 1.0,
       "duration_seconds": 300,
+      "post_seconds": 40,
+      "sync_after": "jump",
       "animation": "lie",
       "instructions": "Túmbate boca arriba, relajado. No hables ni te muevas.",
       "wait_before": true,
@@ -140,6 +142,8 @@
       "compendium_code": "15135",
       "met": 5.8,
       "duration_seconds": 180,
+      "post_seconds": 30,
+      "sync_after": "jump",
       "animation": "stand",
       "instructions": "Intenta tocar la rodilla de tu compañero sin que te toque la tuya.",
       "wait_before": true,

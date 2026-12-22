@@ -1,6 +1,6 @@
 {
   "protocol_id": "run4health_base",
-  "protocol_version": "6",
+  "protocol_version": "7",
   "title": "RUN4HEALTH (base)",
   "study": "RUN4HEALTH",
   "moments": [
@@ -8,7 +8,7 @@
   ],
   "sync": {
     "kind": "clap",
-    "auto": "every_static"
+    "auto": "marked"
   },
   "ask_rpe": true,
   "lap_mode": false,
@@ -29,6 +29,8 @@
       "compendium_code": "07041",
       "met": 1.5,
       "duration_seconds": 180,
+      "post_seconds": 30,
+      "sync_after": "jump",
       "animation": "stand",
       "instructions": "Quédate de pie sin dar pasos. Puedes cambiar de postura y de apoyo."
     },
@@ -346,6 +348,8 @@
       "met": 1.0,
       "duration_seconds": 180,
       "prep_seconds": 0,
+      "post_seconds": 40,
+      "sync_after": "jump",
       "animation": "sit",
       "instructions": "Siéntate y quédate quieto.",
       "wait_before": true,

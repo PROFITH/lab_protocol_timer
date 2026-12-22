@@ -51,7 +51,10 @@ enum AutoSync {
   firstLast('first_last'),
 
   /// Only when the evaluator presses SINCRONIZAR.
-  manual('manual');
+  manual('manual'),
+
+  /// Only where an activity asks for one (`sync_before`, `sync_after`).
+  marked('marked');
 
   final String key;
   const AutoSync(this.key);
@@ -67,6 +70,33 @@ enum AutoSync {
         AutoSync.everyStatic => 'En cada fase estática',
         AutoSync.firstLast => 'Solo al principio y al final',
         AutoSync.manual => 'Solo con el botón',
+        AutoSync.marked => 'Solo donde lo pide cada actividad',
+      };
+}
+
+/// What one activity asks for in one of its static phases, whatever the
+/// protocol says for the rest.
+enum SyncMark {
+  clap,
+  jump,
+
+  /// No automatic cue in this phase.
+  none;
+
+  static SyncMark? parse(Object? value, String activity, String key) {
+    if (value == null) return null;
+    for (final mark in values) {
+      if (mark.name == value) return mark;
+    }
+    throw FormatException(
+      'La actividad "$activity" tiene un "$key" no válido: usa "clap", "jump" o "none".',
+    );
+  }
+
+  String get label => switch (this) {
+        SyncMark.clap => 'Palmada',
+        SyncMark.jump => 'Salto',
+        SyncMark.none => 'Nada',
       };
 }
 
@@ -312,6 +342,11 @@ class BatteryActivity {
   final int? prepSeconds;
   final int? postSeconds;
 
+  /// Sync cue in the static phase before and after the main phase. When null,
+  /// what [SyncSettings.auto] of the protocol says.
+  final SyncMark? syncBefore;
+  final SyncMark? syncAfter;
+
   /// Calibration only: number of box faces, announced one by one during the
   /// main phase.
   final int? faces;
@@ -345,6 +380,8 @@ class BatteryActivity {
     this.durationSeconds,
     this.prepSeconds,
     this.postSeconds,
+    this.syncBefore,
+    this.syncAfter,
     this.faces,
     this.notes,
     this.instructions,
@@ -368,6 +405,8 @@ class BatteryActivity {
     int? durationSeconds,
     int? prepSeconds,
     int? postSeconds,
+    SyncMark? syncBefore,
+    SyncMark? syncAfter,
     int? faces,
     String? notes,
     String? instructions,
@@ -379,6 +418,8 @@ class BatteryActivity {
     bool clearDuration = false,
     bool clearPrep = false,
     bool clearPost = false,
+    bool clearSyncBefore = false,
+    bool clearSyncAfter = false,
     bool clearFaces = false,
     bool clearNotes = false,
     bool clearInstructions = false,
@@ -394,6 +435,8 @@ class BatteryActivity {
             clearDuration ? null : durationSeconds ?? this.durationSeconds,
         prepSeconds: clearPrep ? null : prepSeconds ?? this.prepSeconds,
         postSeconds: clearPost ? null : postSeconds ?? this.postSeconds,
+        syncBefore: clearSyncBefore ? null : syncBefore ?? this.syncBefore,
+        syncAfter: clearSyncAfter ? null : syncAfter ?? this.syncAfter,
         faces: clearFaces ? null : faces ?? this.faces,
         notes: clearNotes ? null : notes ?? this.notes,
         instructions:
@@ -412,6 +455,8 @@ class BatteryActivity {
         if (durationSeconds != null) 'duration_seconds': durationSeconds,
         if (prepSeconds != null) 'prep_seconds': prepSeconds,
         if (postSeconds != null) 'post_seconds': postSeconds,
+        if (syncBefore != null) 'sync_before': syncBefore!.name,
+        if (syncAfter != null) 'sync_after': syncAfter!.name,
         if (faces != null) 'faces': faces,
         if (notes != null) 'notes': notes,
         if (instructions != null) 'instructions': instructions,
@@ -451,6 +496,8 @@ class BatteryActivity {
       durationSeconds: seconds('duration_seconds'),
       prepSeconds: seconds('prep_seconds', allowZero: true),
       postSeconds: seconds('post_seconds', allowZero: true),
+      syncBefore: SyncMark.parse(json['sync_before'], name, 'sync_before'),
+      syncAfter: SyncMark.parse(json['sync_after'], name, 'sync_after'),
       faces: seconds('faces'),
       notes: json['notes']?.toString(),
       instructions: json['instructions']?.toString(),
@@ -463,6 +510,18 @@ class BatteryActivity {
       waitBefore: json['wait_before'] == true,
     );
   }
+}
+
+/// One automatic sync cue of a protocol: before or after an activity.
+class PlannedSync {
+  /// From 1, as on screen.
+  final int activityIndex;
+  final bool before;
+
+  /// What the activity asks for; null when the protocol decides.
+  final SyncMark? mark;
+
+  const PlannedSync({required this.activityIndex, required this.before, this.mark});
 }
 
 /// Ordered list of activities of a laboratory protocol, with the sensors
@@ -535,6 +594,38 @@ class ActivityBattery {
             (a.durationSeconds ?? defaultMain) +
             (a.postSeconds ?? defaultPost),
       );
+
+  /// The automatic sync cues of a whole session, in order, and the ones an
+  /// activity asks for in a static phase too short for them.
+  ({List<PlannedSync> cues, List<PlannedSync> tooShort}) plannedSyncs({
+    int defaultPrep = 30,
+    int defaultPost = 30,
+    required int minSeconds,
+  }) {
+    final cues = <PlannedSync>[];
+    final tooShort = <PlannedSync>[];
+    for (var i = 0; i < activities.length; i++) {
+      final a = activities[i];
+      if (a.isCalibration) continue;
+      for (final before in [true, false]) {
+        final mark = before ? a.syncBefore : a.syncAfter;
+        final seconds = before ? a.prepSeconds ?? defaultPrep : a.postSeconds ?? defaultPost;
+        final byProtocol = switch (sync.auto) {
+          AutoSync.everyStatic => true,
+          AutoSync.firstLast => before ? i == 0 : i == activities.length - 1,
+          AutoSync.manual || AutoSync.marked => false,
+        };
+        if (mark == SyncMark.none || (mark == null && !byProtocol)) continue;
+        final planned = PlannedSync(activityIndex: i + 1, before: before, mark: mark);
+        if (seconds >= minSeconds) {
+          cues.add(planned);
+        } else if (mark != null) {
+          tooShort.add(planned);
+        }
+      }
+    }
+    return (cues: cues, tooShort: tooShort);
+  }
 
   BatteryActivity? activityAt(int activityIndex) {
     if (activityIndex < 1 || activityIndex > activities.length) {

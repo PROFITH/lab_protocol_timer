@@ -285,7 +285,7 @@ void main() {
     expect(second.calibrations.single.end, t1);
     expect(second.calibrations.single.devices.single.serial, 'A1');
     expect(second.battery!.sync.kind, SyncKind.jump);
-    expect(second.battery!.sync.auto, AutoSync.everyStatic);
+    expect(second.battery!.sync.auto, AutoSync.marked);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('lpt_sync_kind'), 'jump');
     expect(prefs.getStringList('lpt_operators'), ['JHM', 'MDF', 'SPR']);

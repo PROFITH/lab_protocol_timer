@@ -12,7 +12,12 @@ Not published: tried from the pull request until there is a stable version.
 ### Added
 
 - **Opened from study_hub, LPT starts filled in.** The participant code, the visit, its protocol, the sessions folder, the serial number of each unit (laboratory and free living) and its «Inicializado» mark come from the plan prepared in study_hub, and the preparation screen says so with how many serial numbers it brings. Everything stays editable. study_hub passes a file in the environment variable `STUDY_HUB_LAUNCH`; opened on its own, LPT works as before. An old serial number remembered on the computer does not stand in for one that is missing from the plan. If the visit or the protocol is not on that computer, it is said.
+- **Each activity says where a clap or a jump is asked for**: `sync_before` and `sync_after` (`clap`, `jump` or `none`) in the protocol, or the two new lists of the activity in the protocol editor. They go over the protocol's `sync.auto`, which has a new value, `marked`: only where an activity asks for one. A jump asked for in an activity done lying or sitting is given too, and the timer tells the participant to stand up. The preparation screen lists the cues of the session, and says which ones will not be given because their static phase is under 16 s.
 - The version is shown in a corner of the Research Monitor too (the start screen already had it).
+
+### Changed
+
+- **RUN4HEALTH asks for two jumps in each visit** instead of a clap in every static phase (17 on day 0), to lighten the video review. Day 0 (version 7): after standing and after the final recovery. Day 8 (version 4): after the rest lying down and after the game in pairs. Jumps and not claps because the chest strap and the 12.5 Hz thigh sensor do not feel a clap well enough: in SAVES's simulated session two jumps synchronise every sensor and two claps do not. The static phases of the other activities keep their length.
 
 ## [1.5.8] - 2026-12-12
 

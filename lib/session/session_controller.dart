@@ -648,6 +648,8 @@ class SessionController extends ChangeNotifier {
       instructions: a?.instructions,
       restingHr: a?.restingHr ?? false,
       waitBefore: a?.waitBefore ?? false,
+      syncBefore: a?.syncBefore,
+      syncAfter: a?.syncAfter,
     );
   }
 
@@ -1146,7 +1148,7 @@ class SessionController extends ChangeNotifier {
       case SessionPhase.prep:
         // Without a still phase the activity is announced when it starts.
         if (plan.prepSeconds <= 0) return;
-        audio.say('$position$name$again. Quédate quieto.');
+        audio.say('$position$name$again. ${plan.standsUpToJump(phase) ? 'Ponte de pie para el salto' : 'Quédate quieto'}.');
       case SessionPhase.main:
         if (plan.isCalibration) {
           audio.say('Caja de calibración. Cara 1.');
@@ -1158,7 +1160,7 @@ class SessionController extends ChangeNotifier {
       case SessionPhase.post:
         // Straight into the next activity: nothing to stop for.
         if (plan.postSeconds <= 0) return;
-        audio.say('Para. Quédate quieto.');
+        audio.say(plan.standsUpToJump(phase) ? 'Para. Ponte de pie para el salto.' : 'Para. Quédate quieto.');
       case SessionPhase.wait:
         audio.say(engine.protocolComplete ? 'Protocolo completado. ¡Muy bien!' : 'Actividad terminada. Descansa.');
     }
