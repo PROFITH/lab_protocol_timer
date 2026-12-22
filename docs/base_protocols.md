@@ -16,9 +16,9 @@ Protocol files can also say, for the timer screen and REDCap:
 
 ## RUN4HEALTH (base), day 0 (`run4health_base`)
 
-Source: lab battery agreed with Jairo on 2026-11-02 (TFG/TFM document). Participants come two by two (several treadmills); each visit uses freshly charged sensors, swapped when they leave on day 0 and again at the start of day 8. Running is on day 0 and Cooper on day 8, never on the same day. About 88 min including waits.
+Source: lab battery agreed with Jairo on 2026-11-02 (TFG/TFM document). Participants come two by two (several treadmills); each visit uses freshly charged sensors, swapped when they leave on day 0 and again at the start of day 8. Running is on day 0 and Cooper on day 8, never on the same day. 62.5 min plus the ⏸ pauses.
 
-`lap_mode` is `false`: the activities follow one after another and the timer waits («lap») only before the steps marked ⏸ (a change of machine or place). On the treadmill blocks the stages have no preparation or static phase between them, so the evaluator presses «lap» at the moment the treadmill starts its programme; the last stage keeps 30 s still on the stopped belt for the clap.
+`lap_mode` is `false`: the activities follow one after another, with 30 s between them at most, and the timer waits («lap») only before the steps marked ⏸ (the start, a change to or from the treadmill or the bike). There is no static phase next to a ⏸, nor between the stages of a treadmill block, so the evaluator presses «lap» at the moment the treadmill starts its programme. Two jumps: on standing up after activity 1 and after activity 30.
 
 | # | Activity | Code | MET | Duration |
 |---|---|---|---|---|
@@ -31,7 +31,7 @@ Source: lab battery agreed with Jairo on 2026-11-02 (TFG/TFM document). Particip
 | 13 | De pie, golpeando con la puntera | 07041 | | 2:00 |
 | 14-21 | ⏸ Treadmill walking, 2:00 each: 3.0, 4.5, 6.0 km/h; 4.5 km/h at 5 % and 10 %; 4.5 km/h with a kettlebell in each hand; typing on the phone; holding the handrail | 17346… | | 16:00 |
 | 22-23 | ⏸ Bicicleta 60 rpm and 90 rpm, 1 W/kg body mass (easy; only pedal cycles are counted) | 01216 | | 4:00 |
-| 24 | ⏸ Descanso sentado | 07021 | | 3:00 |
+| 24 | Descanso sentado | 07021 | | 3:00 |
 | 25-29 | ⏸ Treadmill running, 2:00 each: 8, 10, 12, 14 km/h; 10 km/h at 5 % | 12030… | | 10:00 |
 | 30 | ⏸ Recuperación sentado | 07021 | | 3:00 |
 
@@ -41,7 +41,7 @@ Source: lab battery agreed with Jairo on 2026-11-02 (TFG/TFM document). Particip
 
 ## RUN4HEALTH (base), day 8 (`run4health_day8_base`)
 
-⏸ Lying rest (resting HR), the same sit-to-stand block and ⏸ the pairs knee-tag game (3:00, only with two participants; warm-up for Cooper). Cooper runs outside after the game, guided by healthy_tracker on the participant's phone with the Polar connected. About 23 min plus Cooper.
+⏸ Lying rest (resting HR), the same sit-to-stand block and ⏸ the pairs knee-tag game (3:00, only with two participants; warm-up for Cooper). Cooper runs outside after the game, guided by healthy_tracker on the participant's phone with the Polar connected. 16 min plus the ⏸ pause and Cooper. Two jumps: on standing up after the lying rest and after the game.
 
 `ProtocolLibrary.forMoment` picks this protocol when the visit is day 8 and the day-0 one on day 0, because each visit's own protocol comes first in `builtInAssets`.
 

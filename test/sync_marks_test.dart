@@ -55,7 +55,7 @@ ActivityBattery battery(List<BatteryActivity> activities, String auto) => Activi
 
 void main() {
   test('RUN4HEALTH asks for two jumps in each visit', () {
-    for (final (id, first, last) in [('run4health_base', 2, 30), ('run4health_day8_base', 1, 10)]) {
+    for (final (id, first, last) in [('run4health_base', 1, 30), ('run4health_day8_base', 1, 10)]) {
       final b = protocol(id);
       final e = runAll(b);
       final windows = e.syncWindows;
@@ -69,6 +69,30 @@ void main() {
       final planned = b.plannedSyncs(minSeconds: ProtocolEngine.minStaticForAutoCue);
       expect(planned.cues, hasLength(2));
       expect(planned.tooShort, isEmpty);
+    }
+  });
+
+  test('RUN4HEALTH: 30 s at most between activities, and a manual pause at each change of machine', () {
+    for (final id in ['run4health_base', 'run4health_day8_base']) {
+      final activities = protocol(id).activities;
+      String? machine(BatteryActivity a) => a.name.contains('en cinta')
+          ? 'treadmill'
+          : a.name.startsWith('Bicicleta')
+              ? 'bike'
+              : null;
+      String? last;
+      for (var i = 0; i < activities.length; i++) {
+        final a = activities[i];
+        // Written in the file: the Research Monitor cannot change them.
+        expect(a.prepSeconds, isNotNull, reason: a.name);
+        expect(a.postSeconds, isNotNull, reason: a.name);
+        if (i > 0) expect(activities[i - 1].postSeconds! + a.prepSeconds!, lessThanOrEqualTo(30), reason: a.name);
+        final now = machine(a);
+        if (now != null && now != last) expect(a.waitBefore, isTrue, reason: a.name);
+        if (now != null) last = now;
+        // The rest between the bike and the treadmill is a new machine too.
+        if (a.name == 'Descanso sentado') last = null;
+      }
     }
   });
 

@@ -18,19 +18,22 @@
       "compendium_code": "07011",
       "met": 1.0,
       "duration_seconds": 300,
+      "prep_seconds": 0,
+      "post_seconds": 30,
+      "sync_after": "jump",
       "animation": "lie",
       "instructions": "Túmbate boca arriba, relajado. No hables ni te muevas.",
       "wait_before": true,
       "resting_hr": true,
-      "notes": "FC de reposo con la H10: boca arriba, en silencio. La app calcula la media de los 2 últimos minutos."
+      "notes": "FC de reposo con la H10: boca arriba, en silencio. La app calcula la media de los 2 últimos minutos. Al acabar se levanta y da el primer salto."
     },
     {
       "name": "De pie sin desplazarse",
       "compendium_code": "07041",
       "met": 1.5,
       "duration_seconds": 180,
-      "post_seconds": 30,
-      "sync_after": "jump",
+      "prep_seconds": 0,
+      "post_seconds": 0,
       "animation": "stand",
       "instructions": "Quédate de pie sin dar pasos. Puedes cambiar de postura y de apoyo."
     },
@@ -39,6 +42,8 @@
       "compendium_code": "09055",
       "met": 1.3,
       "duration_seconds": 240,
+      "prep_seconds": 30,
+      "post_seconds": 0,
       "animation": "sit",
       "instructions": "Siéntate y haz lo que quieras: usar el móvil, hablar, cruzar las piernas."
     },
@@ -149,6 +154,7 @@
       "met": 1.0,
       "duration_seconds": 120,
       "prep_seconds": 0,
+      "post_seconds": 0,
       "animation": "sit",
       "instructions": "Quédate sentado y quieto.",
       "notes": "Recuperación de la FC tras las pruebas (TFM del PPG)."
@@ -158,6 +164,8 @@
       "compendium_code": "07023",
       "met": 1.8,
       "duration_seconds": 120,
+      "prep_seconds": 30,
+      "post_seconds": 0,
       "animation": "sit",
       "instructions": "Sentado, golpea el suelo con el talón una y otra vez, como cuando estás nervioso. Cambia de pie cuando te lo digan.",
       "notes": "Alternar pies cada 30 s."
@@ -167,6 +175,8 @@
       "compendium_code": "07041",
       "met": 1.5,
       "duration_seconds": 120,
+      "prep_seconds": 30,
+      "post_seconds": 0,
       "animation": "stand",
       "instructions": "De pie, golpea el suelo con la puntera una y otra vez, sin dar pasos. Cambia de pie cuando te lo digan.",
       "notes": "Alternar pies cada 30 s."
@@ -250,22 +260,22 @@
       "met": 3.5,
       "duration_seconds": 120,
       "prep_seconds": 0,
-      "post_seconds": 30,
+      "post_seconds": 0,
       "animation": "treadmill",
       "instructions": "Camina agarrado a la barandilla con las dos manos.",
-      "notes": "Al acabar el tramo la cinta se para: fase quieta de pie sobre la cinta."
+      "notes": "Al acabar el tramo la cinta se para y la app espera."
     },
     {
       "name": "Bicicleta 60 rpm, carga ligera",
       "compendium_code": "01216",
       "met": 5.0,
       "duration_seconds": 120,
-      "prep_seconds": 30,
+      "prep_seconds": 0,
       "post_seconds": 0,
       "animation": "cycle",
       "instructions": "Pedalea a 60 revoluciones por minuto.",
       "wait_before": true,
-      "notes": "Carga: 1 W/kg de peso corporal, redondeada a 5 W (p. ej., 65 kg = 65 W); esfuerzo fácil, solo se cuentan las pedaladas. Fase quieta sentado en la bici, sin pedalear. Los dos tramos van seguidos."
+      "notes": "Carga: 1 W/kg de peso corporal, redondeada a 5 W (p. ej., 65 kg = 65 W); esfuerzo fácil, solo se cuentan las pedaladas. Pulsa «Siguiente» cuando empiece a pedalear. Los dos tramos van seguidos."
     },
     {
       "name": "Bicicleta 90 rpm, carga ligera",
@@ -274,7 +284,7 @@
       "notes": "Misma carga que a 60 rpm (1 W/kg de peso corporal).",
       "duration_seconds": 120,
       "prep_seconds": 0,
-      "post_seconds": 30,
+      "post_seconds": 0,
       "animation": "cycle",
       "instructions": "Pedalea a 90 revoluciones por minuto."
     },
@@ -283,11 +293,10 @@
       "compendium_code": "07021",
       "met": 1.0,
       "duration_seconds": 180,
-      "prep_seconds": 0,
+      "prep_seconds": 30,
       "post_seconds": 0,
       "animation": "sit",
-      "instructions": "Siéntate y descansa. Puedes beber agua.",
-      "wait_before": true
+      "instructions": "Siéntate y descansa. Puedes beber agua."
     },
     {
       "name": "Correr en cinta 8 km/h",
@@ -337,10 +346,10 @@
       "met": 13.3,
       "duration_seconds": 120,
       "prep_seconds": 0,
-      "post_seconds": 30,
+      "post_seconds": 0,
       "animation": "run",
       "instructions": "Corre a la velocidad de la cinta.",
-      "notes": "Al acabar el tramo la cinta se para: fase quieta de pie sobre la cinta."
+      "notes": "Al acabar el tramo la cinta se para y la app espera."
     },
     {
       "name": "Recuperación sentado",
@@ -348,12 +357,12 @@
       "met": 1.0,
       "duration_seconds": 180,
       "prep_seconds": 0,
-      "post_seconds": 40,
+      "post_seconds": 30,
       "sync_after": "jump",
       "animation": "sit",
       "instructions": "Siéntate y quédate quieto.",
       "wait_before": true,
-      "notes": "Caída de la FC tras la carrera (TFM del PPG): pulsa «Siguiente» en cuanto se siente."
+      "notes": "Caída de la FC tras la carrera (TFM del PPG): pulsa «Siguiente» en cuanto se siente. Al acabar se levanta y da el último salto."
     }
   ],
   "sensors": [

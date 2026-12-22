@@ -96,14 +96,13 @@ void main() {
           [60, 60, 60]);
       expect(lab.where((a) => a.redcap?.doneField == 'chairstand_realiza'),
           hasLength(1));
-      // Waits: the first treadmill stage, the bike, the rest, the first
-      // running stage, the recovery and the final box.
+      // Waits: the first treadmill stage, the bike, the first running
+      // stage and the recovery.
       final waits = r4h.activities.where((a) => a.waitBefore).map((a) => a.name);
       expect(waits, [
         'Tumbado en reposo',
         'Caminar en cinta 3,0 km/h',
         'Bicicleta 60 rpm, carga ligera',
-        'Descanso sentado',
         'Correr en cinta 8 km/h',
         'Recuperación sentado',
       ]);
