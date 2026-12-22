@@ -19,6 +19,10 @@ Not published: tried from the pull request until there is a stable version.
 
 - **RUN4HEALTH asks for two jumps in each visit** instead of a clap in every static phase (17 on day 0), to lighten the video review. Day 0 (version 7): after standing and after the final recovery. Day 8 (version 4): after the rest lying down and after the game in pairs. Jumps and not claps because the chest strap and the 12.5 Hz thigh sensor do not feel a clap well enough: in SAVES's simulated session two jumps synchronise every sensor and two claps do not. The static phases of the other activities keep their length.
 
+### Fixed
+
+- **«CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate» with REDCap on some Windows computers.** On a new computer, «Probar conexión» with https://minerva.ugr.es/api/ failed although the token was right and the browser opened minerva. The app (Dart) uses the root certificates of Windows but does not fetch a missing intermediate certificate, nor a root Windows has not installed yet; the browser asks Windows, which does both. Now, when the app's own check fails, the certificate goes to Windows (`CertGetCertificateChain` and the SSL policy for the host name) and the connection goes on only if Windows accepts it for that server, as the browser would. Verification is never turned off.
+
 ## [1.5.8] - 2026-12-12
 
 After the test of 12/12/2026 with v1.5.7: the Polar Verity Sense could not be connected because the Windows prompt to allow it («Permitir») did not appear. Pairing a sensor is done by Windows, not by the app, and the way the app connects and waits for it is the one of v1.4.1. Why Windows did not ask that day is not known: the log of that computer has not been seen. What the app did wrong around it is fixed here, and it no longer depends on that prompt being seen. Tried with a simulated Bluetooth only, not with a real sensor.
