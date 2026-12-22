@@ -7,6 +7,7 @@ Banda de pecho en directo: lab_protocol_timer la conecta por Bluetooth y guarda 
 1. Pila CR2025, unas 400 h. El nivel se ve en el monitor de lab_protocol_timer al conectarla.
 2. Humedece los electrodos de la correa, ajústala alrededor del tórax, firme pero cómoda, justo debajo de los pectorales, y engancha el conector con el logotipo centrado y derecho.
 3. Sin contacto con la piel húmeda no emite: si no aparece al buscarla, moja los electrodos y comprueba que está puesta.
+4. Si sigue sin aparecer, la ventana de búsqueda dice qué ve y qué comprobar, por este orden: electrodos y contacto con la piel, que no la tenga cogida otro equipo (un móvil o un reloj con Polar Flow o Polar Beat, u otro ordenador), quitar el sensor de la correa 30 segundos y volver a ponerlo, y la pila.
 
 ## Conectar
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/activity_battery.dart';
+import '../session/protocol_engine.dart';
 import 'setup_format.dart';
 import '../ui/app_theme.dart';
 
@@ -51,6 +52,30 @@ class SessionSetupCard extends StatelessWidget {
     this.onSyncKind,
     this.missingSerials,
   });
+
+  /// How many cues the session gives by itself and, when the activities
+  /// choose them, which.
+  static String _syncSummary(ActivityBattery battery) {
+    final planned = battery.plannedSyncs(minSeconds: ProtocolEngine.minStaticForAutoCue);
+    String describe(PlannedSync s) {
+      final name = battery.activityAt(s.activityIndex)!.name;
+      final where = '${s.before ? 'antes' : 'después'} de «$name» (${s.activityIndex})';
+      return s.mark == null ? where : '${s.mark!.label.toLowerCase()} $where';
+    }
+
+    final n = planned.cues.length;
+    final listed = n > 0 && n <= 6 ? ': ${planned.cues.map(describe).join('; ')}' : '';
+    return [
+      n == 0
+          ? 'La sesión no pide ninguna sola: solo con el botón.'
+          : 'La sesión pide $n ${n == 1 ? 'vez' : 'veces'}$listed.',
+      if (battery.sync.auto == AutoSync.marked && n > 0)
+        'Palmada o Salto de arriba vale para el botón del Research Monitor.',
+      if (planned.tooShort.isNotEmpty)
+        'No saldrá: ${planned.tooShort.map(describe).join('; ')}. '
+            'La pausa tiene que durar ${ProtocolEngine.minStaticForAutoCue} s o más.',
+    ].join(' ');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -201,6 +226,12 @@ class SessionSetupCard extends StatelessWidget {
                     : 'Una palmada seca muñeca contra muñeca, con la muñeca '
                         'de abajo apoyada en el muslo.',
                 style: TextStyle(color: context.pal.on54, fontSize: 12),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _syncSummary(current),
+                key: const ValueKey('sync_summary'),
+                style: TextStyle(color: context.pal.on60, fontSize: 12),
               ),
             ],
           ] else

@@ -58,5 +58,50 @@ void main() {
     expect(find.textContaining('Ponle el juego de vida libre'), findsOneWidget);
     expect(find.textContaining('Parmay Matrix · Muñeca no dominante'), findsWidgets);
     expect(find.textContaining('R4H_001_D0_matrix_wnd'), findsOneWidget);
+    expect(find.text('Sin vídeo'), findsOneWidget);
+  });
+
+  Future<void> open(WidgetTester tester, Map<String, dynamic> saved) async {
+    const dir = '/data/R4H_001/D0';
+    final session = MonitorSession()
+      ..setInfo({'battery': battery.toJson(), 'participants': '001'})
+      ..setSnapshot({'status': 'saved', 'session_dir': dir})
+      ..setSaved({'directory': dir, 'done': 9, 'files': ['session_manifest.json'], ...saved});
+    await tester.binding.setSurfaceSize(const Size(1400, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => showSessionSummaryDialog(
+              context,
+              session: session,
+              send: (command, [args = const {}]) async => {'ok': true},
+              onNewSession: () {},
+            ),
+            child: const Text('abrir'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a video that was recorded with the image stopped is told before the participant leaves',
+      (tester) async {
+    await open(tester, {
+      'video_saved': true,
+      'video_problems': ['Cámara de sala: IMAGEN PARADA 41 min 12 s de 1 h 02 min (66 %), parada más larga 12 min 03 s'],
+    });
+    expect(find.textContaining('Vídeo guardado, PERO REVÍSALO antes de que se vaya el participante'), findsOneWidget);
+    expect(find.textContaining('· Cámara de sala: IMAGEN PARADA 41 min 12 s'), findsOneWidget);
+    expect(find.text('Vídeo guardado en la carpeta'), findsNothing);
+  });
+
+  testWidgets('a good video is just saved', (tester) async {
+    await open(tester, {'video_saved': true});
+    expect(find.text('Vídeo guardado en la carpeta'), findsOneWidget);
+    expect(find.textContaining('REVÍSALO'), findsNothing);
   });
 }

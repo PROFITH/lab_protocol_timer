@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lab_protocol_timer/app_version.dart';
 import 'package:lab_protocol_timer/models/activity_battery.dart';
 import 'package:lab_protocol_timer/services/lab_redcap_service.dart';
 import 'package:lab_protocol_timer/services/redcap_resend.dart';
@@ -17,6 +18,9 @@ class FakeMonitor implements MonitorLink {
   int restingHr = 52;
   bool videoMoved = false;
 
+  /// What the monitor found wrong with the videos when it saved them.
+  List<String> videoProblems = [];
+
   @override
   Future<dynamic> send(String method, [dynamic arguments]) async {
     sent.add((method, arguments));
@@ -29,6 +33,7 @@ class FakeMonitor implements MonitorLink {
           'video_files': ['video_session_001_cam_room_x.mp4'],
           'files': ['polar_hr_polar_h10_x.csv'],
           'cameras': 1,
+          if (videoProblems.isNotEmpty) 'video_problems': videoProblems,
         };
       case WindowMessages.restingHrRequested:
         return {'bpm': restingHr, 'beats': 110, 'source': 'polar_h10'};
@@ -43,7 +48,7 @@ void main() {
   late Directory root;
   late ActivityBattery battery;
   final participants = [
-    ParticipantEntry(participantId: '001', redcapEventName: 'da_0__visita_inici_arm_1'),
+    ParticipantEntry(participantId: 'R4H001', redcapEventName: 'da_0__visita_inici_arm_1'),
   ];
 
   setUpAll(() {
@@ -122,7 +127,7 @@ void main() {
     expect((await c.command('advance')).ok, isFalse);
     expect((await c.command('start', {'video': true})).ok, isTrue);
     final dir = c.store!.path;
-    expect(dir, endsWith('R4H_001${Platform.pathSeparator}D0'));
+    expect(dir, endsWith('R4H001${Platform.pathSeparator}D0'));
     expect(active, [dir]);
     expect(monitor.methods, contains(WindowMessages.sessionStarted));
 
@@ -290,7 +295,7 @@ void main() {
 
     final saved = await UnfinishedSession.find(dir);
     expect(saved, isNotNull);
-    expect(saved!.participants.single.participantId, '001');
+    expect(saved!.participants.single.participantId, 'R4H001');
     expect(saved.battery!.protocolId, 'run4health_base');
 
     final clock2 = FakeSessionClock(DateTime.utc(2026, 10, 21, 10));
@@ -402,6 +407,55 @@ void main() {
     expect(Directory(dir).listSync().any((f) => f.path.contains('redcap_records_enviados_')), isTrue);
   });
 
+  test('a video that does not show the session is told in the summary', () async {
+    // 11/12/2026: the phone used as camera froze and the whole session was
+    // recorded with a still picture; nobody knew until the video was opened.
+    final clock = FakeSessionClock();
+    final monitor = FakeMonitor()
+      ..videoProblems = ['Cámara de sala: IMAGEN PARADA 41 min 12 s de 1 h 02 min (66 %), parada más larga 12 min 03 s'];
+    final c = controller(clock, monitor, []);
+    await c.command('start', {'video': true});
+    await run(c, clock, 400);
+    final summary = await c.finish();
+    expect(summary!.videoSaved, isTrue);
+    expect(summary.videoProblems.single, startsWith('Cámara de sala: IMAGEN PARADA 41 min'));
+    final saved = monitor.sent.lastWhere((m) => m.$1 == WindowMessages.sessionSaved).$2 as Map;
+    expect(saved['video_problems'], hasLength(1));
+    await c.store?.close(); // its files are still being written
+    c.dispose();
+  });
+
+  test('the folder says which build of the app wrote it', () async {
+    final clock = FakeSessionClock();
+    final c = controller(clock, FakeMonitor(), []);
+    await c.command('start', {'video': false});
+    final dir = c.store!.path;
+    expect(c.stateJson()['app_version'], appVersion);
+    await run(c, clock, 400);
+    await c.finish();
+    final state = jsonDecode(File('$dir/${SessionStore.stateFile}').readAsStringSync()) as Map;
+    expect(state['app_version'], appVersion);
+    final manifest = jsonDecode(File('$dir/session_manifest.json').readAsStringSync()) as Map;
+    expect(manifest['software'], {'name': 'lab_protocol_timer', 'version': appVersion});
+    expect(manifest['schema_version'], '1.1', reason: 'an addition to the manifest, not another format');
+    await c.store?.close(); // its files are still being written
+    c.dispose();
+  });
+
+  test('a good video adds nothing to the summary', () async {
+    final clock = FakeSessionClock();
+    final monitor = FakeMonitor();
+    final c = controller(clock, monitor, []);
+    await c.command('start', {'video': true});
+    await run(c, clock, 400);
+    final summary = await c.finish();
+    expect(summary!.videoProblems, isEmpty);
+    final saved = monitor.sent.lastWhere((m) => m.$1 == WindowMessages.sessionSaved).$2 as Map;
+    expect(saved.containsKey('video_problems'), isFalse);
+    await c.store?.close(); // its files are still being written
+    c.dispose();
+  });
+
   test('without a REDCap token the session is only saved in its folder, ready to send later', () async {
     final clock = FakeSessionClock();
     final monitor = FakeMonitor();
@@ -434,6 +488,7 @@ void main() {
     final events = File('$dir/${SessionStore.eventsFile}').readAsStringSync();
     expect(events, contains('redcap_skipped'));
     expect(events, isNot(contains('redcap_failed')));
+    await c.store?.close(); // its files are still being written
     c.dispose();
   });
 
@@ -497,6 +552,7 @@ void main() {
     // The session and the summary went in all the same.
     expect(sent.any((r) => r.containsKey('ws_session_id')), isTrue);
     expect(sent.any((r) => r.containsKey('lab_total_stations')), isTrue);
+    await c.store?.close(); // its files are still being written
     c.dispose();
   });
 
@@ -527,6 +583,7 @@ void main() {
     expect(audio.said.length, before, reason: 'voice is off');
     expect(audio.played, contains(SessionSound.countdown));
     expect(audio.played, contains(SessionSound.go));
+    await c.store?.close(); // its files are still being written
     c.dispose();
   });
 
@@ -539,7 +596,7 @@ void main() {
       'sync': {'auto': 'off'},
       'activities': [
         {'name': 'Caminar despacio', 'duration_seconds': 10, 'prep_seconds': 5, 'post_seconds': 0},
-        {'name': 'Caminar rápido', 'duration_seconds': 10, 'prep_seconds': 0, 'post_seconds': 5},
+        {'name': 'Caminar rápido (6:00 min/km)', 'duration_seconds': 10, 'prep_seconds': 0, 'post_seconds': 5},
       ],
     });
     final c = SessionController(
@@ -561,6 +618,7 @@ void main() {
     ]);
     // No end beep between the two speeds, only after the last one.
     expect(audio.played.where((s) => s == SessionSound.end), hasLength(1));
+    await c.store?.close(); // its files are still being written
     c.dispose();
   });
 }

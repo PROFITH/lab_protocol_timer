@@ -6,11 +6,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:multi_window_manager/multi_window_manager.dart';
-import 'package:universal_ble/universal_ble.dart';
 import 'package:camera/camera.dart';
 
+import '../services/ble_scanner.dart';
+import '../services/ble_search_report.dart';
 import '../services/polar_ble_service.dart';
 import '../services/video_recording_service.dart';
+import '../setup/ble_search_view.dart';
+import '../setup/link_problem_box.dart';
 import '../session/csv_stream_writer.dart';
 import '../models/device_configuration.dart';
 import '../models/device_status.dart';
@@ -25,6 +28,7 @@ import 'window_messages.dart';
 import 'monitor_popout.dart';
 import 'sensor_chart_card.dart';
 import '../ui/app_theme.dart';
+import '../utils/system_open.dart';
 
 
 /// Keeps one monitor window for the whole run of the app.
@@ -210,7 +214,13 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
       final service = live.service;
       final state = service.linkStatus.value.state;
       if (!service.hasLastDevice) return null;
-      if (service.isConnected && state != PolarLinkState.reconnecting) {
+      // Connected with every signal: nothing to retry. Without some of
+      // them (with heart rate only, while Windows holds the rest back),
+      // connecting again is what brings them.
+      if (service.isConnected &&
+          state != PolarLinkState.reconnecting &&
+          service.pairingProblem == null &&
+          _missingSignals(live).isEmpty) {
         return null;
       }
       if (state == PolarLinkState.connecting ||
@@ -223,7 +233,9 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
 
     final camera = _cameras[deviceId];
     if (camera != null) {
-      if (camera.ready || camera.recovering) return null;
+      // A camera whose image is frozen can be opened again by hand (it
+      // closes the video recorded so far and starts another one).
+      if ((camera.ready && camera.service.imageFrozen.value == null) || camera.recovering) return null;
       if (camera.service.lastCamera == null) return null;
       return () => _retryCamera(deviceId);
     }
@@ -231,16 +243,13 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
     return null;
   }
 
-  Future<void> _retryPolar(String deviceId) async {
+  Future<void> _retryPolar(String deviceId, {bool forget = false}) async {
     final device = _liveDevices[deviceId];
     if (device == null) return;
 
-    final ok = await device.service.retryConnection(
-      configuration: device.configuration,
-    );
+    final ok = await _retryLive(device, forget: forget);
 
     if (!mounted) return;
-    setState(() {});
 
     if (!ok) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -282,6 +291,32 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
     }
     _log('video_stalled', '$deviceId $stalled');
     if (!camera.recovering) _retryCamera(deviceId, automatic: true);
+  }
+
+  /// What to look at when the image of a camera stops.
+  static const _frozenImageAdvice =
+      'El vídeo se graba igual de parado. Si la cámara es un móvil (DroidCam), míralo: pantalla encendida y la '
+      'app abierta en primer plano.';
+
+  /// The image a camera delivers has stopped changing, or moves again. The
+  /// camera gives no error (Windows repeats the last picture of a phone
+  /// that froze) and opening it again does not wake the phone up, so the
+  /// evaluator is told at once and it goes into the session log.
+  void _onImageFrozen(String deviceId) {
+    final camera = _cameras[deviceId];
+    if (camera == null || !mounted) return;
+    final problem = camera.service.imageFrozen.value;
+    // The words change every second (how long it has been stopped).
+    setState(() {});
+    if ((problem != null) == camera.frozenTold) return;
+    camera.frozenTold = problem != null;
+    if (problem != null) {
+      _log('video_frozen', '$deviceId $problem');
+      _snack('${camera.configuration.deviceName}: $problem. $_frozenImageAdvice', error: true);
+    } else {
+      _log('video_moving', deviceId);
+      _snack('${camera.configuration.deviceName}: la imagen vuelve a moverse.');
+    }
   }
 
   Future<void> _retryCamera(String deviceId, {bool automatic = false}) async {
@@ -524,6 +559,7 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
       final camera = _CameraDevice(configuration);
       camera.service.cameraError.addListener(() => _onCameraError(id));
       camera.service.recordingStalled.addListener(() => _onVideoStalled(id));
+      camera.service.imageFrozen.addListener(() => _onImageFrozen(id));
       _cameras[id] = camera;
     });
 
@@ -773,7 +809,7 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
     }
     unawaited(_videoLog?.close());
     for (final scan in _remoteScans.values) {
-      unawaited(scan.cancel());
+      scan.release();
     }
     MultiWindowManager.current.removeListener(this);
     _frameTicker.dispose();
@@ -1028,7 +1064,10 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
       log.add(entry.toCsvRow());
       unawaited(log.flush());
     }
-    _log('video_saved', '${entry.cameraId} ${entry.filePath.split(RegExp(r'[\\/]')).last}');
+    final name = entry.filePath.split(RegExp(r'[\\/]')).last;
+    _log('video_saved', '${entry.cameraId} $name');
+    // What the image did while it was recorded and what the file holds.
+    if (entry.checkSummary case final check?) _log('video_check', '${entry.cameraId} $name: $check');
   }
 
   /// Stops the cameras (the videos stay in the session folder) and closes
@@ -1052,6 +1091,14 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
         _log('video_stop_failed', recording[i].configuration.deviceId);
       }
     }
+    // Videos of this session that do not show what happened (the image was
+    // stopped, the file is short or has no sound), for the summary.
+    final videoProblems = [
+      for (final camera in _cameras.values)
+        for (final log in camera.service.recordedVideoLogs)
+          if (_session.sessionDir != null && log.filePath.startsWith(_session.sessionDir!))
+            for (final problem in log.problems) '${camera.configuration.deviceName}: $problem',
+    ];
     final files = <String>[];
     for (final polar in _polarFiles.values) {
       files.addAll(await polar.stop());
@@ -1078,6 +1125,7 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
       'video_files': videoFiles,
       'files': files,
       'cameras': _cameras.values.where((c) => c.service.recordedVideoLogs.isNotEmpty).length,
+      if (videoProblems.isNotEmpty) 'video_problems': videoProblems,
     };
   }
 
@@ -1212,6 +1260,9 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
         if (mounted) setState(() {});
         return true;
 
+      case WindowMessages.liveRetry:
+        return _remoteRetry(args['device_id']?.toString() ?? '', forget: args['action'] == 'forget');
+
       case WindowMessages.sessionSnapshot:
         if (arguments is Map) _onSnapshot(arguments);
         return true;
@@ -1277,6 +1328,10 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
             await camera.service.dispose();
             camera.ready = false;
           }
+          for (final scan in _remoteScans.values) {
+            scan.release();
+          }
+          _remoteScans.clear();
           for (final device in _liveDevices.values) {
             await device.service.disconnect();
           }
@@ -1422,43 +1477,57 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
   // DIÁLOGO DE CONEXIÓN POLAR BLE
   // ===========================================================================
 
-  /// Words of the advertised name that identify each live device type.
-  static const _bleNameHints = {
-    'polar_h10': 'h10',
-    'verity_sense': 'sense',
-  };
+  /// Units linked to another device of the session.
+  Set<String> _takenBleIds(_LiveDevice device) => {
+        for (final other in _liveDevices.values)
+          if (other != device && other.service.connectedDeviceId != null) other.service.connectedDeviceId!,
+      };
 
-  /// How well a unit found fits [configuration]: 0 its serial is in the
-  /// name, 1 right type, 2 another Polar, 3 anything else.
-  static int _bleRank(DeviceConfiguration configuration, BleDevice d) {
-    final name = (d.name ?? '').toLowerCase();
-    final serial = configuration.serial?.toLowerCase();
-    final hint = _bleNameHints[configuration.type];
-    if (serial != null && serial.isNotEmpty && name.contains(serial)) return 0;
-    if (hint != null && name.contains(hint)) return 1;
-    if (name.contains('polar')) return 2;
-    return 3;
-  }
+  /// What the search dialog of [device] shows right now.
+  BleSearchReport _bleSearchReport(_LiveDevice device) => buildBleSearchReport(
+        configuration: device.configuration,
+        state: BleScanner.instance.state,
+        taken: _takenBleIds(device),
+        now: DateTime.now(),
+      );
 
-  /// Units found for [device], best first, without those linked to
-  /// another device of the session.
-  List<BleDevice> _bleCandidates(_LiveDevice device, Iterable<BleDevice> found) {
-    final taken = {
-      for (final other in _liveDevices.values)
-        if (other != device && other.service.connectedDeviceId != null) other.service.connectedDeviceId!,
-    };
-    return [
-      for (final d in found)
-        if (!taken.contains(d.deviceId)) d,
-    ]..sort((a, b) => _bleRank(device.configuration, a).compareTo(_bleRank(device.configuration, b)));
+  /// Links [device] to the unit [bleId] of the search and starts its
+  /// signals. Returns whether it connected and what to tell the evaluator.
+  Future<({bool ok, String message, bool partial})> _linkBleUnit(
+    _LiveDevice device,
+    String bleId, {
+    BleScanLease? lease,
+  }) async {
+    final ble = BleScanner.instance.find(bleId);
+    // The search of the dialog ends here; the connection pauses whatever
+    // search another dialog keeps open.
+    lease?.release();
+    if (ble == null) {
+      return (ok: false, message: 'Ya no se ve esa unidad: busca otra vez', partial: false);
+    }
+    final service = device.service;
+    final connected = await service.connectToDevice(ble);
+    final failed = connected ? await device.startConfiguredSignals() : const <String>[];
+    if (mounted) setState(() {});
+    final name = ble.name?.isNotEmpty == true ? ble.name! : ble.deviceId;
+    return (
+      ok: connected,
+      partial: connected && failed.isNotEmpty,
+      message: !connected
+          ? service.linkStatus.value.message
+          : failed.isEmpty
+              ? 'Conectado a $name'
+              : 'Conectado a $name, sin ${failed.join(', ')}'
+                  '${service.pmdProblem == null ? '' : '. ${service.pmdProblem}.'}',
+    );
   }
 
   // ---------------------------------------------------------------------------
   // Linking from the waiting room (main window)
   // ---------------------------------------------------------------------------
 
-  final Map<String, List<BleDevice>> _remoteScanFound = {};
-  final Map<String, StreamSubscription<List<BleDevice>>> _remoteScans = {};
+  /// Searches the waiting room has open, by device.
+  final Map<String, BleScanLease> _remoteScans = {};
 
   List<Map<String, dynamic>> _liveDevicesJson() => [
         for (final e in _liveDevices.entries)
@@ -1466,62 +1535,79 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
             'device_id': e.key,
             'sensor_id': e.value.configuration.sensorId,
             'participant_id': e.value.configuration.participantId,
-            'state': e.value.service.linkStatus.value.state.name,
-            'message': e.value.service.linkStatus.value.message,
+            // Linked a moment ago and starting its signals: not done yet.
+            'state': e.value.starting
+                ? PolarLinkState.configuring.name
+                : e.value.service.linkStatus.value.state.name,
+            'message': e.value.starting ? 'Iniciando las señales...' : e.value.service.linkStatus.value.message,
             'name': e.value.service.connectedDeviceName,
             'hr': e.value.service.currentHeartRate,
+            'missing': _missingSignals(e.value),
+            if (e.value.service.isConnected && e.value.service.pmdProblem != null) ...{
+              'problem': e.value.service.pmdProblem,
+              'pairing': e.value.service.pairingProblem?.name,
+            },
           },
       ];
 
-  Future<List<Map<String, dynamic>>> _remoteScan(String deviceId, String action) async {
-    final device = _liveDevices[deviceId];
-    if (device == null) return const [];
-    if (action == 'stop') {
-      await _remoteScans.remove(deviceId)?.cancel();
-      _remoteScanFound.remove(deviceId);
-      await device.service.stopScan();
-      return const [];
-    }
-    if (action == 'start' && !_remoteScans.containsKey(deviceId)) {
-      _remoteScanFound[deviceId] = const [];
-      _remoteScans[deviceId] = device.service.scanStream.listen((found) => _remoteScanFound[deviceId] = found);
-      unawaited(device.service.startScan());
-    }
+  /// The signals of [device] that should be arriving and are not: those of
+  /// its sheet that a connected sensor is not sending.
+  static List<String> _missingSignals(_LiveDevice device) {
+    final service = device.service;
+    final state = service.linkStatus.value.state;
+    if (!service.isConnected || state == PolarLinkState.reconnecting || device.starting) return const [];
     return [
-      for (final d in _bleCandidates(device, _remoteScanFound[deviceId] ?? const []))
-        {
-          'id': d.deviceId,
-          'name': d.name?.isNotEmpty == true ? d.name : 'Dispositivo BLE (${d.deviceId})',
-          'match': _bleRank(device.configuration, d),
-        },
+      for (final sensor in _sensorLabels.keys)
+        if (device.configuration.hasSensor(sensor) && !_streaming(service, sensor)) _sensorLabels[sensor]!.$1,
     ];
+  }
+
+  /// Connects [deviceId] again from the waiting room, after removing the
+  /// pairing Windows holds of it when [forget].
+  Future<Map<String, dynamic>> _remoteRetry(String deviceId, {required bool forget}) async {
+    final device = _liveDevices[deviceId];
+    if (device == null) return {'ok': false, 'message': 'El monitor no tiene ese dispositivo'};
+    final ok = await _retryLive(device, forget: forget);
+    final service = device.service;
+    return {
+      'ok': ok,
+      'message': !ok
+          ? service.linkStatus.value.message
+          : service.pmdProblem == null
+              ? 'Conectado a ${service.connectedDeviceName ?? 'el sensor'}'
+              : '${service.pmdProblem}.',
+    };
+  }
+
+  Future<bool> _retryLive(_LiveDevice device, {bool forget = false}) async {
+    final service = device.service;
+    final ok = forget
+        ? await service.forgetPairingAndReconnect(configuration: device.configuration)
+        : await service.retryConnection(configuration: device.configuration);
+    if (mounted) setState(() {});
+    return ok;
+  }
+
+  Future<Map<String, dynamic>> _remoteScan(String deviceId, String action) async {
+    final device = _liveDevices[deviceId];
+    if (device == null) {
+      return const BleSearchReport(problem: 'El monitor no tiene ese dispositivo.').toJson();
+    }
+    if (action == 'stop') {
+      _remoteScans.remove(deviceId)?.release();
+      return const BleSearchReport().toJson();
+    }
+    // «results» also opens the search: a dialog that outlives a rebuilt
+    // monitor keeps working.
+    _remoteScans[deviceId] ??= BleScanner.instance.acquire('sala de espera · $deviceId');
+    return _bleSearchReport(device).toJson();
   }
 
   Future<Map<String, dynamic>> _remoteConnect(String deviceId, String bleId) async {
     final device = _liveDevices[deviceId];
     if (device == null) return {'ok': false, 'message': 'El monitor no tiene ese dispositivo'};
-    BleDevice? ble;
-    for (final d in _remoteScanFound[deviceId] ?? const <BleDevice>[]) {
-      if (d.deviceId == bleId) ble = d;
-    }
-    await _remoteScans.remove(deviceId)?.cancel();
-    _remoteScanFound.remove(deviceId);
-    await device.service.stopScan();
-    if (ble == null) return {'ok': false, 'message': 'Ya no se ve esa unidad: busca otra vez'};
-    final connected = await device.service.connectToDevice(ble);
-    final failed = connected ? await device.startConfiguredSignals() : const <String>[];
-    if (mounted) setState(() {});
-    final name = ble.name ?? ble.deviceId;
-    final service = device.service;
-    return {
-      'ok': connected,
-      'message': !connected
-          ? service.linkStatus.value.message
-          : failed.isEmpty
-              ? 'Conectado a $name'
-              : 'Conectado a $name, sin ${failed.join(', ')}'
-                  '${service.pmdProblem == null ? '' : '. ${service.pmdProblem}.'}',
-    };
+    final result = await _linkBleUnit(device, bleId, lease: _remoteScans.remove(deviceId));
+    return {'ok': result.ok, 'message': result.message};
   }
 
   void _showPolarConnectionDialog(String deviceId) {
@@ -1605,17 +1691,7 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
       return;
     }
 
-    // Devices already linked to another sensor of the session.
-    final taken = {
-      for (final other in _liveDevices.values)
-        if (other != device && other.service.connectedDeviceId != null)
-          other.service.connectedDeviceId!,
-    };
-    final hint = _bleNameHints[configuration.type];
-    final serial = configuration.serial?.toLowerCase();
-
-    service.startScan();
-
+    final lease = BleScanner.instance.acquire('monitor · $deviceId');
     var connecting = false;
 
     showDialog(
@@ -1637,109 +1713,34 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
                 ],
               ),
               content: SizedBox(
-                width: 420,
-                height: 320,
+                width: BleSearchView.contentSize.width,
+                height: BleSearchView.contentSize.height,
                 child: connecting
                     ? _buildPolarConnectingView(service)
-                    : StreamBuilder<List<BleDevice>>(
-                  stream: service.scanStream,
-                  builder: (context, snapshot) {
-                    // Devices of this type first; the serial (printed on
-                    // the sensor and part of its Bluetooth name) on top.
-                    int rank(BleDevice d) {
-                      final name = (d.name ?? '').toLowerCase();
-                      if (serial != null && serial.isNotEmpty && name.contains(serial)) return 0;
-                      if (hint != null && name.contains(hint)) return 1;
-                      if (name.contains('polar')) return 2;
-                      return 3;
-                    }
-
-                    final results = [
-                      for (final d in snapshot.data ?? const <BleDevice>[])
-                        if (!taken.contains(d.deviceId)) d,
-                    ]..sort((a, b) => rank(a).compareTo(rank(b)));
-                    if (results.isEmpty) {
-                      return Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CircularProgressIndicator(color: context.pal.accent),
-                            const SizedBox(height: 16),
-                            Text('Buscando dispositivos BLE...', style: TextStyle(color: context.pal.on54)),
-                          ],
-                        ),
-                      );
-                    }
-
-                    return ListView.builder(
-                      itemCount: results.length,
-                      itemBuilder: (context, index) {
-                        final bleDevice = results[index];
-                        final r = rank(bleDevice);
-                        final name = bleDevice.name?.isNotEmpty == true
-                            ? bleDevice.name!
-                            : 'Dispositivo BLE (${bleDevice.deviceId})';
-
-                        return ListTile(
-                          leading: Icon(
-                            r == 0 ? Icons.verified_rounded : Icons.favorite,
-                            color: r <= 1 ? context.pal.bad : context.pal.on24,
-                          ),
-                          title: Text(
-                            name,
-                            style: TextStyle(
-                              color: r <= 1 ? context.pal.on : context.pal.on54,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          subtitle: Text(
-                            r == 0 ? 'Coincide el número de serie' : bleDevice.deviceId,
-                            style: TextStyle(color: context.pal.on38, fontSize: 11),
-                          ),
-                          trailing: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: context.pal.accent,
-                              foregroundColor: context.pal.onAccent,
-                            ),
-                            onPressed: () async {
-                              setDialogState(() => connecting = true);
-                              await service.stopScan();
-                              final connected = await service.connectToDevice(bleDevice);
-                              final failed = connected
-                                  ? await device.startConfiguredSignals()
-                                  : const <String>[];
-                              if (dialogCtx.mounted) {
-                                Navigator.of(dialogCtx).pop();
-                              }
-                              if (mounted) {
-                                ScaffoldMessenger.of(this.context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      !connected
-                                          ? service.linkStatus.value.message
-                                          : failed.isEmpty
-                                              ? 'Conectado a $name'
-                                              : 'Conectado a $name, sin ${failed.join(', ')}'
-                                                  '${service.pmdProblem == null ? '' : '. ${service.pmdProblem}.'}',
-                                    ),
-                                    duration: Duration(seconds: connected && failed.isEmpty ? 4 : 12),
-                                    backgroundColor: !connected
-                                        ? Palette.current.bad
-                                        : failed.isEmpty
-                                            ? Palette.current.good
-                                            : Colors.orange,
-                                  ),
-                                );
-                                setState(() {});
-                              }
-                            },
-                            child: const Text('Vincular'),
-                          ),
-                        );
-                      },
-                    );
-                  },
-                ),
+                    : BleSearchLive(
+                        report: () => _bleSearchReport(device),
+                        onLink: (unit) async {
+                          setDialogState(() => connecting = true);
+                          final result = await _linkBleUnit(device, unit.id, lease: lease);
+                          if (dialogCtx.mounted) {
+                            Navigator.of(dialogCtx).pop();
+                          }
+                          if (mounted) {
+                            ScaffoldMessenger.of(this.context).showSnackBar(
+                              SnackBar(
+                                content: Text(result.message),
+                                duration: Duration(seconds: result.ok && !result.partial ? 4 : 12),
+                                backgroundColor: !result.ok
+                                    ? Palette.current.bad
+                                    : result.partial
+                                        ? Colors.orange
+                                        : Palette.current.good,
+                              ),
+                            );
+                            setState(() {});
+                          }
+                        },
+                      ),
               ),
               actions: [
                 if (connecting)
@@ -1752,10 +1753,7 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
                   )
                 else
                   TextButton(
-                    onPressed: () {
-                      service.stopScan();
-                      Navigator.of(dialogCtx).pop();
-                    },
+                    onPressed: () => Navigator.of(dialogCtx).pop(),
                     child: Text('Cerrar', style: TextStyle(color: context.pal.on54)),
                   ),
               ],
@@ -1763,7 +1761,8 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
           },
         );
       },
-    );
+      // However the dialog ends, its search ends with it.
+    ).whenComplete(lease.release);
   }
 
   Widget _buildPolarConnectingView(PolarBleService service) {
@@ -1847,8 +1846,14 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
       final percent = 100 * entry.value.lost / total;
       parts.add('${entry.key.toUpperCase()}: ${percent < 1 ? '<1' : percent.round()} % de paquetes perdidos');
     }
-    if (parts.isEmpty) return null;
-    return '${parts.join(' · ')}. Puede ser interferencia: vídeo por wifi u otras bandas cerca del ordenador.';
+    final link = parts.isEmpty
+        ? null
+        : '${parts.join(' · ')}. Puede ser interferencia: vídeo por wifi u otras bandas cerca del ordenador.';
+    // Only its heart rate arrives: said for as long as it lasts, not in a
+    // message that goes away.
+    final pairing = service.pmdProblem;
+    if (pairing == null) return link;
+    return link == null ? '$pairing.' : '$pairing. $link';
   }
 
   List<DeviceStatus> get _deviceStatuses {
@@ -1880,14 +1885,19 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
             statusMessage: camera.recovering
                 ? 'Recuperando cámara...'
                 : camera.service.recordingStalled.value ??
-                    (camera.ready ? null : camera.service.cameraError.value),
+                    (camera.ready
+                        ? (camera.service.imageFrozen.value == null
+                            ? null
+                            : '${camera.service.imageFrozen.value}. $_frozenImageAdvice')
+                        : camera.service.cameraError.value),
             sensors: [
               if (device.hasSensor('video'))
                 SensorStatus(
                   id: 'video',
                   name: camera.service.audioUnavailable ? 'Vídeo (sin audio)' : 'Vídeo + audio',
                   icon: Icons.videocam_rounded,
-                  status: camera.service.recordingStalled.value != null
+                  status: camera.service.recordingStalled.value != null ||
+                          (camera.ready && camera.service.imageFrozen.value != null)
                       ? SensorAcquisitionStatus.error
                       : camera.service.isRecording
                       ? SensorAcquisitionStatus.acquiring
@@ -2127,16 +2137,14 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
       final service = live.service;
       final state = service.linkStatus.value.state;
       final connected = service.isConnected && state != PolarLinkState.reconnecting;
-      final missing = [
-        for (final sensor in _sensorLabels.keys)
-          if (device.hasSensor(sensor) && connected && !_streaming(service, sensor)) _sensorLabels[sensor]!.$1,
-      ];
+      final missing = _missingSignals(live);
       final hr = service.currentHeartRate;
       final (String detail, Color color) = switch (state) {
-        _ when connected && missing.isEmpty => (
+        _ when connected && missing.isEmpty && !live.starting => (
             [if (hr > 0) '$hr lpm' else 'Conectado', if (device.hasSensor('acc')) 'ACC'].join(' · '),
             context.pal.good,
           ),
+        _ when connected && live.starting => ('Iniciando señales...', context.pal.orange),
         _ when connected => ('Sin ${missing.join(', ')}', context.pal.orange),
         PolarLinkState.reconnecting => ('Reconectando...', context.pal.orange),
         PolarLinkState.connecting || PolarLinkState.pairing || PolarLinkState.configuring =>
@@ -2595,6 +2603,44 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
                       ),
                     ),
                   ),
+                if (camera.service.imageFrozen.value case final problem?)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: Container(
+                      key: Key('video-frozen-${slot.deviceId}'),
+                      color: context.pal.bad,
+                      padding: const EdgeInsets.fromLTRB(12, 8, 56, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.warning_amber_rounded, color: Colors.white, size: 18),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  problem,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          const Text(
+                            _frozenImageAdvice,
+                            style: TextStyle(color: Colors.white, fontSize: 11, height: 1.25),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 // Video cannot go to another window (the camera preview
                 // belongs to this one), but it can take the whole area.
                 Positioned(
@@ -2682,15 +2728,24 @@ class _ResearchMonitorWindowState extends State<ResearchMonitorWindow>
         itemCount: _deviceStatuses.length,
         separatorBuilder: (_, __) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
+          final id = _deviceStatuses[index].id;
+          // Only while the sensor is connected: while it connects again the
+          // card says that, and there is nothing to press.
+          final service = _liveDevices[id]?.service;
+          final pairing = service != null && service.linkStatus.value.state == PolarLinkState.connected
+              ? service.pairingProblem
+              : null;
           return _DeviceStatusCard(
             device: _deviceStatuses[index],
             onSensorTap: _handleSensorTap,
-            onDeviceAction: _deviceActionForDevice(
-              _deviceStatuses[index].id,
-            ),
-            onRetry: _retryActionForDevice(
-              _deviceStatuses[index].id,
-            ),
+            onDeviceAction: _deviceActionForDevice(id),
+            onRetry: _retryActionForDevice(id),
+            // A sensor Windows has not paired, or whose pairing the sensor
+            // turns down: what to do is one press away.
+            onOpenBluetooth: pairing == null ? null : () => unawaited(openWindowsBluetoothSettings()),
+            onForgetPairing: pairing == null || pairing == PmdPairingProblem.notPaired
+                ? null
+                : () => unawaited(_retryPolar(id, forget: true)),
           );
         },
       ),
@@ -2914,11 +2969,18 @@ class _DeviceStatusCard extends StatelessWidget {
   final VoidCallback? onDeviceAction;
   final VoidCallback? onRetry;
 
+  /// Set while Windows holds back the signals of the sensor for lack of a
+  /// pairing that works: the status message becomes a box with what to do.
+  final VoidCallback? onOpenBluetooth;
+  final VoidCallback? onForgetPairing;
+
   const _DeviceStatusCard({
     required this.device,
     required this.onSensorTap,
     this.onDeviceAction,
     this.onRetry,
+    this.onOpenBluetooth,
+    this.onForgetPairing,
   });
 
   @override
@@ -2970,7 +3032,17 @@ class _DeviceStatusCard extends StatelessWidget {
                   style: TextStyle(fontSize: 12, color: context.pal.on54),
                 ),
               ),
-            if (device.statusMessage != null)
+            if (device.statusMessage != null && onOpenBluetooth != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 32, top: 2),
+                child: LinkProblemBox(
+                  text: device.statusMessage!,
+                  onOpenBluetooth: onOpenBluetooth,
+                  onForgetPairing: onForgetPairing,
+                  onRetry: onRetry,
+                ),
+              )
+            else if (device.statusMessage != null)
               Padding(
                 padding: const EdgeInsets.only(left: 32, top: 2),
                 child: Text(
@@ -3171,27 +3243,39 @@ class _LiveDevice {
     ]);
   }
 
+  /// True while [startConfiguredSignals] runs. The signals of a sensor just
+  /// linked take a few seconds to start, one after another: until then
+  /// none of them is missing.
+  bool starting = false;
+
   /// Starts the signals of [configuration] one by one and returns those that
   /// the device refused (e.g. ECG on a sensor without it).
   Future<List<String>> startConfiguredSignals() async {
     final failed = <String>[];
     service.deviceType = configuration.type;
-    for (final (signal, start) in [
-      ('heart_rate', service.startHeartRate),
-      ('acc', service.startAcceleration),
-      ('ecg', service.startEcg),
-      ('ppg', service.startPpg),
-      ('ppi', service.startPpi),
-      ('gyro', service.startGyro),
-      ('mag', service.startMagnetometer),
-    ]) {
-      if (!configuration.hasSensor(signal)) continue;
-      try {
-        await start();
-      } catch (e) {
-        debugPrint('[POLAR DEBUG] ${configuration.deviceId}: $signal no iniciado: $e');
-        failed.add(signal == 'heart_rate' ? 'HR' : signal.toUpperCase());
+    starting = true;
+    onStatusChanged();
+    try {
+      for (final (signal, start) in [
+        ('heart_rate', service.startHeartRate),
+        ('acc', service.startAcceleration),
+        ('ecg', service.startEcg),
+        ('ppg', service.startPpg),
+        ('ppi', service.startPpi),
+        ('gyro', service.startGyro),
+        ('mag', service.startMagnetometer),
+      ]) {
+        if (!configuration.hasSensor(signal)) continue;
+        try {
+          await start();
+        } catch (e) {
+          debugPrint('[POLAR DEBUG] ${configuration.deviceId}: $signal no iniciado: $e');
+          failed.add(signal == 'heart_rate' ? 'HR' : signal.toUpperCase());
+        }
       }
+    } finally {
+      starting = false;
+      onStatusChanged();
     }
     for (final buffer in [hr, rr, ecg, accX, accY, accZ, accVm, ppg, gyroX, gyroY, gyroZ]) {
       buffer.clear();
@@ -3216,6 +3300,9 @@ class _CameraDevice {
 
   /// True while the camera is being reopened after an error or a retry.
   bool recovering = false;
+
+  /// The evaluator has been told that its image is frozen.
+  bool frozenTold = false;
 
   _CameraDevice(this.configuration)
       : service = VideoRecordingService(cameraId: configuration.deviceId);

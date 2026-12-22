@@ -2,9 +2,11 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lab_protocol_timer/app_version.dart';
 import 'package:lab_protocol_timer/models/activity_battery.dart';
 import 'package:lab_protocol_timer/models/device_configuration.dart';
 import 'package:lab_protocol_timer/models/protocol_configuration.dart';
+import 'package:lab_protocol_timer/services/polar_ble_service.dart';
 import 'package:lab_protocol_timer/windows/window_messages.dart';
 import 'package:lab_protocol_timer/session/session_controller.dart';
 import 'package:lab_protocol_timer/setup/participant_setup_page.dart';
@@ -35,18 +37,24 @@ void main() {
         matching: find.byWidgetPredicate((w) => w is FilledButton),
       ));
 
+  /// A session of the participant typed as [id]; [code] when the ID is
+  /// typed another way than the code it stands for (`8` for `R4H008`).
   Future<SessionController?> startSession(
     WidgetTester tester,
     String id, {
+    String? code,
     SyncKind? choose,
     String? h10Serial,
     bool calibratedToday = false,
     List<String>? operators,
     List<String>? expectOperatorFields,
+    bool verityOnlyPulse = false,
   }) async {
     SessionController? started;
     var monitorOpened = 0;
-    final monitor = _FakeLiveMonitor();
+    final monitor = _FakeLiveMonitor()..verityPairing = verityOnlyPulse ? 'refused' : null;
+    // What the folder, the sensors and the session are named by.
+    final name = code ?? id;
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(MaterialApp(
       theme: ThemeData.dark(),
@@ -67,6 +75,8 @@ void main() {
     expect(find.byKey(const ValueKey('setup_section_2_hint')), findsOneWidget);
     expect(find.byKey(const ValueKey('setup_section_3_hint')), findsOneWidget);
     expect(startButton(tester).onPressed, isNull);
+    // The protocol is of RUN4HEALTH: the ID is its code, or just the number.
+    expect(find.text('Ej. R4H001 (o solo el número)'), findsOneWidget);
 
     await tester.enterText(find.byType(TextFormField).first, id);
     await tester.pump();
@@ -74,9 +84,12 @@ void main() {
     expect(find.byKey(const ValueKey('setup_section_3_hint')), findsNothing);
     expect(startButton(tester).onPressed, isNotNull);
     // Serials and calibration wait for the waiting room.
-    expect(find.text('SENSORES DE $id'), findsNothing);
+    expect(find.text('SENSORES DE $name'), findsNothing);
     expect(find.byKey(const Key('calibrate')), findsNothing);
-    expect(find.textContaining('R4H_$id${Platform.pathSeparator}D0'), findsOneWidget);
+    // The folder is the code of the participant, with nothing before it,
+    // and an ID typed another way says which code it is.
+    expect(find.textContaining('${root.path}${Platform.pathSeparator}$name${Platform.pathSeparator}D0'), findsOneWidget);
+    expect(find.text('Código del participante: $name'), code == null ? findsNothing : findsOneWidget);
 
     if (expectOperatorFields != null) {
       for (var i = 0; i < expectOperatorFields.length; i++) {
@@ -109,7 +122,7 @@ void main() {
     await wait(tester, () => monitorOpened > 0);
     expect(find.byKey(const Key('waiting_room')), findsOneWidget);
     expect(find.byKey(const Key('calibrate')), findsOneWidget);
-    expect(find.text('SENSORES DE $id'), findsOneWidget);
+    expect(find.text('SENSORES DE $name'), findsOneWidget);
     // Day 0: the protocol's free-living set (Matrix, SENS and both AX6)
     // asks for the serial of the device the participant takes home.
     expect(find.widgetWithText(TextFormField, 'Vida libre'), findsNWidgets(4));
@@ -139,6 +152,46 @@ void main() {
       await wait(tester, () => find.text('Vincular').evaluate().isNotEmpty);
       await tester.tap(find.text('Vincular').first);
       await wait(tester, () => find.text('Vincular').evaluate().isEmpty);
+    }
+    if (verityOnlyPulse) {
+      // The Verity Sense links and gives only its heart rate (Windows holds
+      // a pairing the sensor turns down): it is not ready, and the waiting
+      // room says why and what to do for as long as it lasts.
+      await wait(tester, () => find.textContaining('13/14 listos').evaluate().isNotEmpty);
+      // What is missing comes before the name of the unit: the row is short.
+      expect(find.textContaining('Conectado · Polar'), findsOneWidget);
+      expect(find.textContaining('Conectado sin ACC, PPG · Polar'), findsOneWidget);
+      expect(find.textContaining('el sensor aún no acepta ese emparejamiento'), findsOneWidget);
+      expect(find.text('Abrir Bluetooth de Windows'), findsOneWidget);
+
+      // Going on to the session names it.
+      await tester.ensureVisible(find.byKey(const Key('go_to_session')));
+      await tester.tap(find.byKey(const Key('go_to_session')));
+      await wait(tester, () => find.text('Dispositivos sin marcar').evaluate().isNotEmpty);
+      expect(find.textContaining('(conectado sin ACC, PPG)'), findsOneWidget);
+      await tester.tap(find.text('Volver'));
+      await wait(tester, () => find.text('Dispositivos sin marcar').evaluate().isEmpty);
+
+      // «Olvidar emparejamiento» has the monitor remove the pairing of
+      // Windows: the sensor is then one to pair, and that button goes.
+      await tester.ensureVisible(find.text('Olvidar emparejamiento'));
+      await tester.tap(find.text('Olvidar emparejamiento'));
+      await wait(tester, () => find.text('Olvidar emparejamiento').evaluate().isEmpty);
+      expect(monitor.retries, hasLength(1));
+      expect(monitor.retries.single, endsWith(':forget'));
+      expect(find.textContaining('Si no hay aviso, pulsa «Reintentar»'), findsWidgets);
+      await tester.ensureVisible(find.text('Abrir Bluetooth de Windows'));
+      await tester.tap(find.text('Abrir Bluetooth de Windows'));
+      await tester.pump();
+
+      // Paired in Windows (the monitor connects again by itself; here, by
+      // hand): every signal arrives and it is ready.
+      await tester.ensureVisible(find.text('Reintentar'));
+      await tester.tap(find.text('Reintentar'));
+      await wait(tester, () => find.textContaining('14/14 listos').evaluate().isNotEmpty);
+      expect(monitor.retries.last, endsWith(':retry'));
+      expect(find.text('Abrir Bluetooth de Windows'), findsNothing);
+      expect(find.textContaining('Conectado sin'), findsNothing);
     }
     await wait(tester, () => find.textContaining('14/14 listos').evaluate().isNotEmpty);
     expect(find.textContaining('Conectado · Polar'), findsNWidgets(2));
@@ -173,6 +226,8 @@ void main() {
     expect(devices, isNotEmpty);
     expect(devices.every((d) => d.initialized), isTrue);
     expect(DeviceConfiguration.fromJson(devices.first.toJson()).initialized, isTrue);
+    // The session, and so the REDCap record, has the code.
+    expect(started!.participants.single.participantId, name);
     return started;
   }
 
@@ -183,7 +238,7 @@ void main() {
     // The only evaluator remembered by 1.3.x fills the first of two fields.
     SharedPreferences.setMockInitialValues({'lpt_data_root': root.path, 'lpt_operator': 'OLD'});
 
-    // Nothing chosen yet: the protocol's own clap. The serial typed for the
+    // Nothing chosen yet: the protocol's own jump. The serial typed for the
     // participant goes with their sensors. Three evaluators (a third field
     // added).
     final first = await startSession(
@@ -195,7 +250,7 @@ void main() {
     );
     expect(first!.operators, ['JHM', 'MDF', 'SPR']);
     expect(first.operator, 'JHM, MDF, SPR');
-    expect(first.battery!.sync.kind, SyncKind.clap);
+    expect(first.battery!.sync.kind, SyncKind.jump);
     final worn = first.participants.single.sensors;
     expect(worn.map((s) => s.sensorId), isNot(contains('cam_room')));
     expect(worn.firstWhere((s) => s.sensorId == 'polar_h10').serial, 'C0FFEE');
@@ -216,38 +271,67 @@ void main() {
       'calibration_end,,${t1.toIso8601String()},,\n',
     );
 
-    // Jump chosen: it goes to the session and is kept on this computer.
+    // Clap chosen: it goes to the session and is kept on this computer.
     final second = await startSession(
       tester,
       'P02',
-      choose: SyncKind.jump,
+      choose: SyncKind.clap,
       calibratedToday: true,
+      verityOnlyPulse: true,
       // The evaluators of the last session come back.
       expectOperatorFields: ['JHM', 'MDF', 'SPR'],
     );
     expect(second!.operators, ['JHM', 'MDF', 'SPR']);
     expect(second.calibrations.single.end, t1);
     expect(second.calibrations.single.devices.single.serial, 'A1');
-    expect(second.battery!.sync.kind, SyncKind.jump);
-    expect(second.battery!.sync.auto, AutoSync.everyStatic);
+    expect(second.battery!.sync.kind, SyncKind.clap);
+    expect(second.battery!.sync.auto, AutoSync.marked);
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString('lpt_sync_kind'), 'jump');
+    expect(prefs.getString('lpt_sync_kind'), 'clap');
     expect(prefs.getStringList('lpt_operators'), ['JHM', 'MDF', 'SPR']);
     expect(prefs.getString('lpt_operator'), isNull);
     second.dispose();
 
-    // Next participants, new or returning: jump again without touching it,
+    // Next participants, new or returning: clap again without touching it,
     // and the protocol is not marked as modified. A returning participant
     // gets their serials back.
     for (final id in ['P03', 'P02', 'P01']) {
       final next = await startSession(tester, id, calibratedToday: true);
-      expect(next!.battery!.sync.kind, SyncKind.jump, reason: id);
+      expect(next!.battery!.sync.kind, SyncKind.clap, reason: id);
       // (P01 comes back with a serial, which counts as an edited protocol.)
       if (id != 'P01') expect(find.textContaining('(modificado)'), findsNothing, reason: id);
       final h10 = next.participants.single.sensors.firstWhere((s) => s.sensorId == 'polar_h10');
       expect(h10.serial, id == 'P01' ? 'C0FFEE' : isNull, reason: id);
       next.dispose();
     }
+
+    // An ID typed as a number is the code of the study, and the same
+    // participant typed another way the next time is the same one: their
+    // serial comes back.
+    final numbered = await startSession(tester, '8', code: 'R4H008', h10Serial: 'BEEF', calibratedToday: true);
+    numbered!.dispose();
+    final again = await startSession(tester, 'r4h_8', code: 'R4H008', calibratedToday: true);
+    expect(again!.participants.single.sensors.firstWhere((s) => s.sensorId == 'polar_h10').serial, 'BEEF');
+    again.dispose();
+
+    // The start screen says which build is running and opens the folder of
+    // its log. Here (a test) the app writes none, and it says so instead of
+    // doing nothing.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData.dark(),
+      home: ParticipantSetupPage(
+        onStart: (_) async {},
+        monitor: _FakeLiveMonitor(),
+        audioFactory: SilentAudio.new,
+        checkUnfinished: false,
+      ),
+    ));
+    await wait(tester, () => find.textContaining('RUN4HEALTH (base)').evaluate().isNotEmpty);
+    expect(find.text('Versión $appVersionName'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('open_log_folder')));
+    await wait(tester, () => find.textContaining('no está escribiendo su registro').evaluate().isNotEmpty);
+    expect(find.textContaining('no está escribiendo su registro'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }
@@ -257,6 +341,13 @@ void main() {
 class _FakeLiveMonitor implements MonitorLink {
   ProtocolConfiguration? configuration;
   final Map<String, String> linked = {};
+
+  /// Not null: the Verity Sense, once linked, gives only its heart rate,
+  /// for this reason (the name of a `PmdPairingProblem`).
+  String? verityPairing;
+
+  /// `<device>:<action>` of each `liveRetry` asked.
+  final List<String> retries = [];
 
   @override
   Future<dynamic> send(String method, [dynamic arguments]) async {
@@ -277,8 +368,19 @@ class _FakeLiveMonitor implements MonitorLink {
               'message': '',
               'name': linked[d.deviceId],
               'hr': linked.containsKey(d.deviceId) ? 70 : 0,
+              if (verityPairing != null && d.type == 'verity_sense' && linked.containsKey(d.deviceId)) ...{
+                'missing': ['ACC', 'PPG'],
+                'problem': PolarBleService.pairingProblemText(PmdPairingProblem.values.byName(verityPairing!)),
+                'pairing': verityPairing,
+              },
             },
         ];
+      case WindowMessages.liveRetry:
+        retries.add('${args['device_id']}:${args['action']}');
+        // Forgotten, it is one Windows has not paired; connected again once
+        // paired, it has everything.
+        verityPairing = args['action'] == 'forget' ? 'notPaired' : null;
+        return {'ok': true, 'message': 'Conectado'};
       case WindowMessages.liveScan:
         return [
           {'id': 'BLE-${args['device_id']}', 'name': 'Polar ${args['device_id']}', 'match': 1},

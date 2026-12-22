@@ -18,22 +18,27 @@ void main() {
   });
 
   final day0 = [
-    ParticipantEntry(participantId: '001', redcapEventName: 'da_0__visita_inici_arm_1'),
+    ParticipantEntry(participantId: 'R4H001', redcapEventName: 'da_0__visita_inici_arm_1'),
   ];
   final day8 = [
-    ParticipantEntry(participantId: '001', redcapEventName: 'da_8__visita_final_arm_1'),
+    ParticipantEntry(participantId: 'R4H001', redcapEventName: 'da_8__visita_final_arm_1'),
   ];
 
-  test('folder names follow the RUN4HEALTH guide', () {
+  test('the folder of a participant is their code, as it is given', () {
     expect(SessionStore.studyCode('RUN4HEALTH'), 'R4H');
     expect(SessionStore.studyCode('WEARGAP'), 'WG');
     expect(SessionStore.studyCode(null), '');
     expect(SessionStore.visitCode('da_0__visita_inici_arm_1'), 'D0');
     expect(SessionStore.visitCode('da_8__visita_final_arm_1'), 'D8');
     expect(SessionStore.visitCode('otra_visita'), 'otra_visita');
-    expect(SessionStore.participantFolder('RUN4HEALTH', day0), 'R4H_001');
+    // The same text as the REDCap record: nothing is put before it.
+    expect(SessionStore.participantFolder(day0), 'R4H001');
     expect(
-      SessionStore.participantFolder(null, [
+      SessionStore.defaultFolder('raiz', day8.single),
+      'raiz${Platform.pathSeparator}R4H001${Platform.pathSeparator}D8',
+    );
+    expect(
+      SessionStore.participantFolder([
         ParticipantEntry(participantId: 'A/1', redcapEventName: 'x'),
         ParticipantEntry(participantId: 'B 2', redcapEventName: 'x'),
       ]),
@@ -46,23 +51,21 @@ void main() {
     final root = tmp.path;
     final first = await SessionStore.chooseFolder(
       root: root,
-      study: 'RUN4HEALTH',
       participants: day0,
     );
-    expect(first.path, endsWith('R4H_001${Platform.pathSeparator}D0'));
+    expect(first.path, '$root${Platform.pathSeparator}R4H001${Platform.pathSeparator}D0');
 
     // An empty folder (or one with sensor files only) is reused.
     await first.create(recursive: true);
     await File('${first.path}/ax3.cwa').writeAsString('x');
     expect(
-      (await SessionStore.chooseFolder(root: root, study: 'RUN4HEALTH', participants: day0)).path,
+      (await SessionStore.chooseFolder(root: root, participants: day0)).path,
       first.path,
     );
 
     await File('${first.path}/session_state.json').writeAsString('{}');
     final second = await SessionStore.chooseFolder(
       root: root,
-      study: 'RUN4HEALTH',
       participants: day0,
       now: DateTime(2026, 10, 21, 9, 5),
     );
@@ -71,14 +74,17 @@ void main() {
     await File('${second.path}/session_manifest.json').writeAsString('{}');
     final third = await SessionStore.chooseFolder(
       root: root,
-      study: 'RUN4HEALTH',
       participants: day0,
       now: DateTime(2026, 10, 21, 9, 5),
     );
     expect(third.path, endsWith('D0_20261021-0905_2'));
 
-    final d8 = await SessionStore.chooseFolder(root: root, study: 'RUN4HEALTH', participants: day8);
-    expect(d8.path, endsWith('R4H_001${Platform.pathSeparator}D8'));
+    final d8 = await SessionStore.chooseFolder(root: root, participants: day8);
+    expect(d8.path, endsWith('R4H001${Platform.pathSeparator}D8'));
+
+    // A session without participants goes straight under the data folder.
+    final nobody = await SessionStore.chooseFolder(root: root, participants: const []);
+    expect(nobody.path, '$root${Platform.pathSeparator}visita');
   });
 
   test('writes are atomic, queued in order and logged events are appended',

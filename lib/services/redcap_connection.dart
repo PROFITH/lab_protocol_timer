@@ -56,9 +56,8 @@ class RedcapCheckError implements Exception {
 /// is sent, and every session stays in its folder, ready to be sent later
 /// with «Enviar a REDCap una sesión guardada…».
 class RedcapConnection {
-  /// The address the UGR gives for its REDCap. It only accepts connections
-  /// from the UGR network or its VPN (redcap.ugr.es does not even resolve
-  /// outside it).
+  /// The address the UGR gives for its REDCap. It answers from any network:
+  /// neither the UGR network nor its VPN is needed.
   static const defaultUrl = 'https://minerva.ugr.es/api/';
   static const builtInUrl = String.fromEnvironment('REDCAP_URL', defaultValue: defaultUrl);
   static const builtInToken = String.fromEnvironment('REDCAP_TOKEN', defaultValue: '');

@@ -88,4 +88,16 @@ void main() {
     expect(records[2].containsKey('la_code'), isFalse);
     expect(records.last['redcap_repeat_instance'], '12');
   });
+
+  test('a certificate of another server says what to do (11/12/2026: a wifi that asks to sign in)', () {
+    const error = 'HandshakeException: Handshake error in client (OS Error: '
+        'CERTIFICATE_VERIFY_FAILED: Hostname mismatch(handshake.cc:295))';
+    final text = LabRedCapService.describeConnectionError(error);
+    expect(text, contains('la wifi pide iniciar sesión'));
+    expect(text, isNot(contains('VPN')), reason: 'REDCap answers from any network');
+    expect(text, contains('los registros siguen guardados'));
+    expect(text, endsWith('[$error]'), reason: 'the error itself is kept');
+    // Any other error stays as it is.
+    expect(LabRedCapService.describeConnectionError('SocketException: sin red'), 'SocketException: sin red');
+  });
 }

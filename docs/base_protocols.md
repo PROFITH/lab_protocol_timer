@@ -7,7 +7,8 @@ Since 1.3.0 no protocol has calibration segments: the technician calibrates the 
 Protocol files can also say, for the timer screen and REDCap:
 
 - `instructions` (what the participant sees under the activity name) and `animation` (the figure: `lie`, `stand`, `sit`, `type`, `walk`, `walk_bags`, `walk_fast`, `run`, `stairs`, `uphill`, `sweep`, `dishes`, `cycle`, `sit_to_stand`, `treadmill`; guessed from the name when missing).
-- `sync`: `kind` (`clap` or `jump`) and `auto` (`every_static`, `first_last` or `manual`): when the timer gives the sync cue by itself. The cue is a 3-2-1 countdown with a short go beep (0.15 s, so it never covers the impact in the video's sound). A clap is one sharp wrist-to-wrist clap with the lower wrist resting on the thigh, so the wrist and thigh sensors feel the same impact; a jump is one countermovement jump, landing on both feet, which every sensor on the body feels. With `jump`, the activities done lying, sitting or cycling, and the sit-to-stand test, keep the clap (figures `lie`, `sit`, `type`, `cycle`, `sit_to_stand`). The automatic cue puts the go in the middle of the static phase, with stillness on both sides. The event log keeps the cue (`sync_cue`) and the go (`sync_go`), and `sync_windows.csv` the kind and the go time (`sync_kind`, `cue_time_utc`), which SAVES uses to look for each impact.
+- `sync`: `kind` (`clap` or `jump`) and `auto` (`every_static`, `first_last`, `manual` or `marked`): when the timer gives the sync cue by itself. The cue is a 3-2-1 countdown with a short go beep (0.15 s, so it never covers the impact in the video's sound). A clap is one sharp wrist-to-wrist clap with the lower wrist resting on the thigh, so the wrist and thigh sensors feel the same impact; a jump is one countermovement jump, landing on both feet, which every sensor on the body feels. With `jump`, the activities done lying, sitting or cycling, and the sit-to-stand test, keep the clap (figures `lie`, `sit`, `type`, `cycle`, `sit_to_stand`). The automatic cue puts the go in the middle of the static phase, with stillness on both sides. The event log keeps the cue (`sync_cue`) and the go (`sync_go`), and `sync_windows.csv` the kind and the go time (`sync_kind`, `cue_time_utc`), which SAVES uses to look for each impact.
+- `sync_before` and `sync_after` (activity): `clap`, `jump` or `none` in the static phase before or after that activity, whatever `sync` says. With `auto: marked` only these are given. The static phase has to last 16 s or more; the preparation screen names the ones that do not fit. RUN4HEALTH (base) uses `marked` with two jumps per visit, one near the start and one at the end: SAVES needs at least two events that every sensor feels to fit offset and drift, and with only two none is left to check the fit, so a failed jump should be repeated with the button of the Research Monitor.
 - `ask_rpe`: ask the effort (0-10) after every activity, for `la_rpe`.
 - `resting_hr`: the mean heart rate of the last 2 min of that activity goes to `ws_hr_rest` (method 1). **[revisar]** 2 min is the default of the RUN4HEALTH guide.
 - `lap_mode` (protocol) and `wait_before` (activity): see [`protocol_format.md`](protocol_format.md). RUN4HEALTH (base) uses `lap_mode: false` and waits only where the participant changes machine or place.
@@ -15,9 +16,9 @@ Protocol files can also say, for the timer screen and REDCap:
 
 ## RUN4HEALTH (base), day 0 (`run4health_base`)
 
-Source: lab battery agreed with Jairo on 2026-11-02 (TFG/TFM document). Participants come two by two (several treadmills); each visit uses freshly charged sensors, swapped when they leave on day 0 and again at the start of day 8. Running is on day 0 and Cooper on day 8, never on the same day. About 88 min including waits.
+Source: lab battery agreed with Jairo on 2026-11-02 (TFG/TFM document). Participants come two by two (several treadmills); each visit uses freshly charged sensors, swapped when they leave on day 0 and again at the start of day 8. Running is on day 0 and Cooper on day 8, never on the same day. 60.5 min plus the ⏸ pauses.
 
-`lap_mode` is `false`: the activities follow one after another and the timer waits («lap») only before the steps marked ⏸ (a change of machine or place). On the treadmill blocks the stages have no preparation or static phase between them, so the evaluator presses «lap» at the moment the treadmill starts its programme; the last stage keeps 30 s still on the stopped belt for the clap.
+`lap_mode` is `false`: the activities follow one after another, with 30 s between them at most, and the timer waits («lap») only before the steps marked ⏸ (the start, a change to or from the treadmill or the bike). There is no static phase next to a ⏸, nor between the stages of a treadmill block, so the evaluator presses «lap» at the moment the treadmill starts its programme. Two jumps: on standing up after activity 1 and after activity 29.
 
 | # | Activity | Code | MET | Duration |
 |---|---|---|---|---|
@@ -30,9 +31,9 @@ Source: lab battery agreed with Jairo on 2026-11-02 (TFG/TFM document). Particip
 | 13 | De pie, golpeando con la puntera | 07041 | | 2:00 |
 | 14-21 | ⏸ Treadmill walking, 2:00 each: 3.0, 4.5, 6.0 km/h; 4.5 km/h at 5 % and 10 %; 4.5 km/h with a kettlebell in each hand; typing on the phone; holding the handrail | 17346… | | 16:00 |
 | 22-23 | ⏸ Bicicleta 60 rpm and 90 rpm, 1 W/kg body mass (easy; only pedal cycles are counted) | 01216 | | 4:00 |
-| 24 | ⏸ Descanso sentado | 07021 | | 3:00 |
-| 25-29 | ⏸ Treadmill running, 2:00 each: 8, 10, 12, 14 km/h; 10 km/h at 5 % | 12030… | | 10:00 |
-| 30 | ⏸ Recuperación sentado | 07021 | | 3:00 |
+| 24 | Descanso sentado | 07021 | | 3:00 |
+| 25-28 | ⏸ Treadmill running, 2:00 each: 8, 10, 12 km/h; 10 km/h at 5 % (no 14 km/h: few runners hold it) | 12030… | | 8:00 |
+| 29 | ⏸ Recuperación sentado | 07021 | | 3:00 |
 
 - The sit-to-stand fills `chairstand_*` from the first 30-s attempt only.
 - Kettlebells: 4 kg in each hand (3 kg if there are none of 4), like a shopping bag. 01216 (60 W) is the closest code to 1 W/kg for most runners.
@@ -40,7 +41,7 @@ Source: lab battery agreed with Jairo on 2026-11-02 (TFG/TFM document). Particip
 
 ## RUN4HEALTH (base), day 8 (`run4health_day8_base`)
 
-⏸ Lying rest (resting HR), the same sit-to-stand block and ⏸ the pairs knee-tag game (3:00, only with two participants; warm-up for Cooper). Cooper runs outside after the game, guided by healthy_tracker on the participant's phone with the Polar connected. About 23 min plus Cooper.
+⏸ Lying rest (resting HR), the same sit-to-stand block and ⏸ the pairs knee-tag game (3:00, only with two participants; warm-up for Cooper). Cooper runs outside after the game, guided by healthy_tracker on the participant's phone with the Polar connected. 16 min plus the ⏸ pause and Cooper. Two jumps: on standing up after the lying rest and after the game.
 
 `ProtocolLibrary.forMoment` picks this protocol when the visit is day 8 and the day-0 one on day 0, because each visit's own protocol comes first in `builtInAssets`.
 

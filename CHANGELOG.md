@@ -5,6 +5,105 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.9] - unreleased
+
+Not published: tried from the pull request until there is a stable version.
+
+### Added
+
+- **Opened from study_hub, LPT starts filled in.** The participant code, the visit, its protocol, the sessions folder, the serial number of each unit (laboratory and free living) and its «Inicializado» mark come from the plan prepared in study_hub, and the preparation screen says so with how many serial numbers it brings. Everything stays editable. study_hub passes a file in the environment variable `STUDY_HUB_LAUNCH`; opened on its own, LPT works as before. An old serial number remembered on the computer does not stand in for one that is missing from the plan. If the visit or the protocol is not on that computer, it is said.
+- **Each activity says where a clap or a jump is asked for**: `sync_before` and `sync_after` (`clap`, `jump` or `none`) in the protocol, or the two new lists of the activity in the protocol editor. They go over the protocol's `sync.auto`, which has a new value, `marked`: only where an activity asks for one. A jump asked for in an activity done lying or sitting is given too, and the timer tells the participant to stand up. The preparation screen lists the cues of the session, and says which ones will not be given because their static phase is under 16 s.
+- The version is shown in a corner of the Research Monitor too (the start screen already had it).
+
+### Changed
+
+- **RUN4HEALTH asks for two jumps in each visit** instead of a clap in every static phase (17 on day 0), to lighten the video review. One on standing up from the rest lying down, one at the very end (day 0, version 7: after the final recovery; day 8, version 4: after the game in pairs). Jumps and not claps because the chest strap and the 12.5 Hz thigh sensor do not feel a clap well enough: in SAVES's simulated session two jumps synchronise every sensor and two claps do not.
+- **RUN4HEALTH has no needless waits.** Between two activities there are 30 s at most (the 30 s after one and the 30 s before the next came together, 1 min), and none next to a manual pause. The session waits for the evaluator only at the start, before each treadmill block, before the bike, before the final recovery and, on day 8, before the game in pairs; the rest after the bike starts by itself after 30 s. Day 0 goes from 67.5 to 60.5 min (2 of them the 14 km/h stage, removed because few runners hold it) and day 8 from 18 to 16, without the manual pauses.
+
+### Fixed
+
+- **«CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate» with REDCap on some Windows computers.** On a new computer, «Probar conexión» with https://minerva.ugr.es/api/ failed although the token was right and the browser opened minerva. The app (Dart) uses the root certificates of Windows but does not fetch a missing intermediate certificate, nor a root Windows has not installed yet; the browser asks Windows, which does both. Now, when the app's own check fails, the certificate goes to Windows (`CertGetCertificateChain` and the SSL policy for the host name) and the connection goes on only if Windows accepts it for that server, as the browser would. Verification is never turned off.
+
+## [1.5.8] - 2026-12-12
+
+After the test of 12/12/2026 with v1.5.7: the Polar Verity Sense could not be connected because the Windows prompt to allow it («Permitir») did not appear. Pairing a sensor is done by Windows, not by the app, and the way the app connects and waits for it is the one of v1.4.1. Why Windows did not ask that day is not known: the log of that computer has not been seen. What the app did wrong around it is fixed here, and it no longer depends on that prompt being seen. Tried with a simulated Bluetooth only, not with a real sensor.
+
+### Fixed
+
+- **A Polar sensor that gives only its heart rate is not shown as connected and ready.** Windows holds back the signals of the Polar data service (ACC, PPG, PPI, ECG...) until the sensor is paired, so a Verity Sense that is not paired connects and gives its heart rate and nothing else. The waiting room showed it in green («Conectado · … lpm»), counted it as ready and let the session start; why the other signals were missing was a message that went away in 4 s (12 s in the monitor). It is now shown in orange («Conectado sin ACC, PPG · …»), it does not count as ready, it is named before the session starts, and the waiting room and the monitor keep a box, for as long as it lasts, with what happens and what to do.
+- **A pairing that Windows holds and the sensor no longer accepts** made the app connect again every few seconds for ever, with nothing said but «Reconectando…»: 16 connections in the first minute and 181 in twelve minutes, with the v1.5.7 code and a simulated Bluetooth. It is now tried again each time later (12 times in about four minutes: on 02/11/2026 a Verity Sense that had been giving its signals was refused them for two minutes after a reconnection, and then got them back), it is said as such («Windows tiene emparejado este sensor, pero el sensor aún no acepta ese emparejamiento»), and then the sensor is left with its heart rate until the evaluator decides.
+- **The watch for the pairing ended after five minutes.** A sensor paired later than that stayed with its heart rate until someone pressed «Reintentar». It is now watched for as long as it is connected.
+- **Connecting again to a sensor that is not paired.** Windows only connects to a sensor it has paired or has just heard advertising; for any other the Bluetooth plugin answers «Failed to get device», and a retry went straight to Windows. «Reintentar» and «Olvidar emparejamiento» now run the search until the sensor is heard (8 s at most) before they connect, and so does the automatic reconnection once Windows has said it does not know the sensor. The message is «Windows no encuentra …» instead of the text of the plugin.
+- **The signals of a sensor just linked are not «missing» while they start.** They start one after another and take a few seconds, during which the monitor showed «Sin ACC…»; it now says «Iniciando señales...».
+
+### Added
+
+- **What to do when Windows does not ask.** The box has three buttons. «Abrir Bluetooth de Windows» opens the settings page where a sensor is paired by hand («Agregar dispositivo») or removed. «Olvidar emparejamiento» removes the pairing Windows holds and connects again, so the sensor can be paired anew; it is only offered when the sensor turns that pairing down, and the app does not remove that pairing by itself. «Reintentar» connects again. The text also says where a prompt that was missed is (in the notifications of Windows, next to the clock) and what to do when the settings page does not list the sensor: disconnect it in the app, add it in Windows and connect it again.
+- **«Carpeta del registro»**, next to the version on the start page, opens the folder of the log of the app (`%APPDATA%\com.example\training_timer\logs`). The log belongs to each computer and each Windows user and is in a folder that Windows hides, so the one that is needed is easy to miss.
+- **What happens with the link of each Polar sensor is in the log of the app** (`[POLAR EVENT]`: connections, the signals Windows refuses, the state of the pairing, the retries). It was only in the `polar_connection_events_*.csv` of a session, which a sensor linked in the waiting room does not have yet.
+
+## [1.5.7] - 2026-12-12
+
+A participant has one code, the same everywhere: `R4H001`, `R4H002`... It is the REDCap record, the name of the participant's folder and the start of every file name, so nothing has to be matched between programs or databases. The data collection of January 2027 starts with it.
+
+### Changed
+
+- **The ID of a participant is their code.** With a protocol of a study, the code is the prefix of the study and a number of three digits, with nothing between them: `R4H001` in RUN4HEALTH (`WG001` in WEARGAP, by the same rule). The evaluator types the code or only its number: `8`, `008`, `r4h8`, `R4H_8` and `R4H-008` are all `R4H008`, and the start page says so under the field («Código del participante: R4H008»). That code is the `record_id` sent to REDCap; until now what was typed went as it was (`8`). A text that is not the prefix and a number (`P01`), and any ID in a protocol without a study, stay as typed.
+- **The folder of a participant is their code, with nothing before it**: `R4H001\D0`, where it was `R4H_<ID>\D0` (`R4H_8\D0`, or `R4H_R4H_8\D0` when the code was typed whole). The names proposed for the files of the sensors start the same way (`R4H001_D0_matrix_wnd`).
+- **A participant who started with an earlier version** stays as they were: their folder (`R4H_8`) and their REDCap record (`8`) are not touched, and a new session of theirs goes to `R4H008`. To keep one record and one folder, rename them in REDCap and on the computer before that session. Their sensors and serial numbers are still remembered for the closing visit, and a session left open is resumed with the ID and the folder it had.
+
+### Fixed
+
+- **REDCap answers from any network.** The message for «CERTIFICATE_VERIFY_FAILED: Hostname mismatch» (v1.5.6), the messages when the records of the phones cannot be sent and the README said that the UGR's REDCap only accepts connections from the university network or its VPN. It does not. The message now names what usually is behind it (a wifi that asks to sign in before letting out to the internet, or a network that cuts or diverts the connection) and what to do: open any page in the browser and try again.
+
+## [1.5.6] - 2026-12-12
+
+After the session of 11/12/2026 (v1.5.5, which ran for 2 h 44 min with both windows without closing): the Polar H10 did not appear in the Bluetooth search, the video was recorded with the image frozen almost all the time, and the gongs did not sound.
+
+### Fixed
+
+- **The gongs did not sound on the laboratory computer.** The start and end gongs were OGG files, which Windows only opens with an extension that is not on every computer; there the app waited 30 s for each, gave up and ran the session without them, with nothing on the screen. They are now WAV, like the beeps that did sound, and a sound that cannot be loaded is replaced by a beep instead of silence.
+- **One Bluetooth search for the whole app.** The Bluetooth plugin has a single search and each Polar sensor started and stopped it on its own: linking or reconnecting one sensor stopped the search open for another, which then stayed on «Buscando…». The search now belongs to the dialog that is open, a connection only pauses it, and it starts again every 10 s (the Windows plugin passes on the first advertisement of each device and almost none after it, and never a device whose first packet heard was not connectable). It also lists the units Windows already holds connected, which do not advertise and no search can see.
+
+### Added
+
+- **The search says what it sees and what to check.** «Buscando… 12 s · 9 dispositivos Bluetooth a la vista, 2 Polar», the signal of each unit, and the unit of the device sheet recognised by its Bluetooth address even before its name arrives. When that unit has not appeared after 8 s, the dialog says so and lists what to check, most likely first (H10: electrodes wet and on the skin, another phone, watch or computer holding it, sensor off the strap for 30 s, battery). Bluetooth turned off is said. The log of the app keeps every device seen. With v1.5.5 nothing was recorded, so why the H10 did not appear on 11/12 cannot be known.
+- **A frozen camera image is told at once.** A phone used as the camera (DroidCam) can freeze and Windows goes on delivering its last picture: the camera gives no error, the video file keeps growing (its sound goes on) and the session is recorded with a still image. The camera plugin now counts the images of each camera and whether each differs from the one before. When the image has not changed for 10 s (or changes fewer than 3 times a second), the monitor shows it in red over the video and on the camera («La imagen de la cámara está parada desde hace 25 s»), with what to look at, and `session_events.csv` gets `video_frozen`, then `video_moving`. The camera can be opened again by hand from there. The log keeps a line a minute with the images received and how many were different.
+- **Every video is checked when it is saved.** How long the image was stopped while it was recorded, and what the file holds, read from its index: how long its picture and its sound last, how many images, the longest gap between two. A video much shorter than the session (10/11: 1 s of video in 33 min), without sound, with gaps or with the image stopped goes into `session_events.csv` (`video_check`) and in red into the summary of the session: «Vídeo guardado, PERO REVÍSALO antes de que se vaya el participante».
+- **«Comprobar un vídeo grabado…»** on the start page does the same check for any video already recorded, without opening it and without taking it out of the computer, and adds what the picture takes minute by minute.
+- **The session folder keeps the log and the version of the app.** `lpt_log_<stamp>.log` in each participant's folder has what the app logged while that session was prepared and run (the Bluetooth search and links, the camera, the errors); `session_manifest.json` (`software`) and `session_state.json` (`app_version`) say which build wrote them. On 11/12 the session files did not say either.
+- **REDCap answered by another server.** «CERTIFICATE_VERIFY_FAILED: Hostname mismatch» at the end of a session now says what it usually is (the computer is outside the university network or its VPN, or the wifi asks to sign in) and that the records stay in the folder to be sent later.
+
+## [1.5.5] - 2026-12-04
+
+### Fixed
+
+- **The app crashed when it was closed (also in v1.4.2).** It happened after the session is saved and the camera and Bluetooth are released, so it went unnoticed, but Windows recorded an error on each exit (`0xc0000005`, then `0xc000041d`, in `flutter_windows.dll`). The window plugin ends the app with its two windows still open, and the runner then destroyed them in an order that handed a window message to a Flutter view already gone. The process now ends as soon as the app asks to quit, and a window gives up its Flutter view before destroying it.
+
+### Added
+
+- **Crash report.** When the app closes because of an error outside Dart (what Windows records as «Application Error»), it now leaves `lpt_crash_<date>_<time>_<pid>.txt` next to the log, with the error and the calls that led to it, a `.dmp` with the stack of every thread, and a line in the log of the day that names the report. Until now only the Event Viewer knew, and it keeps a single address: finding the cause of the closes of 4 December took a day. The reports are kept 14 days, like the logs. Each release also carries the symbols of the runner and the plugins (`lab_protocol_timer_<version>_symbols.zip`, not installed): with them `tool/symbolize_crash.py` turns the addresses of a report into function names, those of the Flutter engine included, and WinDbg reads the dump.
+- **A start that fails is said.** When the app could not open because the Flutter engine did not start (files of the installation missing or damaged), it ended without a trace and nothing appeared on the screen. It now writes why in the log and shows a message with the folder of the log.
+
+### Changed
+
+- **The self-test keeps both windows drawing and closes the app the way the evaluator does.** It fails when one of the windows did not draw, when the app does not close by itself or when it ends with an error code. The one before left the participant window still and passed with the builds that closed in the laboratory; this one fails with Flutter 3.50.1 and passes with 3.47.9 on GitHub's machines. `release-windows.yml` can also be run without a tag (build and tests only) and with another Flutter (`flutter_version`), to try one before changing the pinned version.
+
+## [1.5.4] - 2026-12-04
+
+### Fixed
+
+- **The app closed when the Research Monitor opened (v1.4.3 to v1.5.3).** v1.4.2, built with Flutter 3.47.9, works; every release since was built with Flutter 3.50, which the release workflow took as the latest stable. The workflow now pins Flutter 3.47.9 and the packages of `pubspec.lock`. The changes tried in v1.5.2 (Impeller off) and v1.5.3 (Bluetooth in one engine, `sin-monitor` mode) did not fix it and are reverted: the Windows runner is that of v1.4.2. The `sin-monitor` mode is gone because it could not run a session, which is started and finished from the Research Monitor.
+
+### Added
+
+- **Log file.** `%APPDATA%\com.example\training_timer\logs\lpt_<date>.log` keeps what each window prints (`[w0]` participant window, `[w1]` Research Monitor) and the uncaught errors, for 14 days. A line is in the file as soon as it is printed, so the last ones before an unexpected close are there. It is made not to disturb a session: no forced write to the disk, at most 40 lines per second and 50 MB per day, and a log that fails is given up without an error.
+- **Version on the start screen** (bottom left) and in the first line the log writes at each start.
+
+### Changed
+
+- **Releases are pre-releases until tried on a laboratory computer.** The workflow runs the tests, builds with the pinned tools and publishes a pre-release; `promote-release.yml` makes it the latest release after the check of `docs/releasing.md`.
+
 ## [1.5.0] - 2026-11-12
 
 ### Added

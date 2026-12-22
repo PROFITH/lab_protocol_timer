@@ -185,11 +185,13 @@ class OnboardingDevices {
         fields['device_${i + 1}'] = slots[i].name;
         fields[referenceFields[i + 1]!] = slots[i].reference;
       }
-      if (slots.isNotEmpty) base.add({
-        ...key,
-        for (final e in fields.entries)
-          if (_slotOf(e.key) <= maxBaseDevices) e.key: e.value,
-      });
+      if (slots.isNotEmpty) {
+        base.add({
+          ...key,
+          for (final e in fields.entries)
+            if (_slotOf(e.key) <= maxBaseDevices) e.key: e.value,
+        });
+      }
       String lines(String period) => [
             for (final d in devices)
               if (d.period == period) d.line,

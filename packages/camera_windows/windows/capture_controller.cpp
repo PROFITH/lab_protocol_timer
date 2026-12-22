@@ -12,6 +12,7 @@
 #include <chrono>
 
 #include "audio_inputs.h"
+#include "frame_monitor.h"
 #include "com_heap_ptr.h"
 #include "photo_handler.h"
 #include "preview_handler.h"
@@ -314,6 +315,10 @@ void CaptureControllerImpl::ResetCaptureController() {
   record_handler_ = nullptr;
   preview_handler_ = nullptr;
   photo_handler_ = nullptr;
+  if (texture_handler_) {
+    // lab_protocol_timer: the frame monitor forgets this camera.
+    ForgetCameraFrames(texture_registrar_, texture_handler_->texture_id());
+  }
   texture_handler_ = nullptr;
 }
 
@@ -882,6 +887,10 @@ bool CaptureControllerImpl::UpdateBuffer(uint8_t* buffer,
   if (!texture_handler_) {
     return false;
   }
+  // lab_protocol_timer: counts the frame and notes whether its image differs
+  // from the one before (a frozen source repeats the same picture).
+  NoteCameraFrame(texture_registrar_, texture_handler_->texture_id(), buffer,
+                  data_length, last_sample_time_us_);
   return texture_handler_->UpdateBuffer(buffer, data_length);
 }
 
@@ -889,6 +898,8 @@ bool CaptureControllerImpl::UpdateBuffer(uint8_t* buffer,
 // Called via IMFCaptureEngineOnSampleCallback implementation.
 // Implements CaptureEngineObserver::UpdateCaptureTime.
 void CaptureControllerImpl::UpdateCaptureTime(uint64_t capture_time_us) {
+  last_sample_time_us_ = capture_time_us;
+
   if (!IsInitialized()) {
     return;
   }

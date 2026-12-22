@@ -11,6 +11,8 @@ set(PLUGIN_NAME "${PROJECT_NAME}_plugin")
 list(APPEND PLUGIN_SOURCES
   "audio_inputs.h"
   "audio_inputs.cpp"
+  "frame_monitor.h"
+  "frame_monitor.cpp"
   "camera_plugin.h"
   "camera_plugin.cpp"
   "camera.h"

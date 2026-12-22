@@ -10,24 +10,31 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../calibration/calibration_page.dart';
 import '../calibration/calibration_store.dart';
+import '../app_version.dart';
 import '../config/default_protocol_configuration.dart';
 import '../models/protocol_configuration.dart';
 import '../windows/window_messages.dart';
 import 'device_guide.dart';
 import 'device_sheet_dialog.dart';
+import 'link_problem_box.dart';
 import 'live_connect_dialog.dart';
 import '../models/activity_battery.dart';
+import '../models/participant_code.dart';
 import '../services/lab_redcap_service.dart';
 import '../services/phone_records_import.dart';
 import '../services/protocol_library.dart';
+import '../services/study_hub_launch.dart';
 import '../services/redcap_connection.dart';
 import '../services/redcap_resend.dart';
+import '../services/video_file_check.dart';
 import '../session/session_controller.dart';
 import '../session/session_store.dart';
 import 'protocol_editor_page.dart';
 import 'redcap_settings_dialog.dart';
 import 'session_setup_card.dart';
 import '../ui/app_theme.dart';
+import '../utils/app_log.dart';
+import '../utils/system_open.dart';
 
 Color get _accent => Palette.current.accent;
 Color get _card => Palette.current.surface;
@@ -46,12 +53,24 @@ class ParticipantFieldGroup {
   /// Participant ID whose remembered setup filled the serials.
   String? rememberedFor;
 
+  /// Prefix of the participant codes of the study of the chosen protocol
+  /// (`R4H`), asked each time because the protocol can change after the ID
+  /// is typed.
+  final String Function()? codePrefix;
+
   ParticipantFieldGroup({
     required this.controller,
     this.eventName = 'da_0__visita_inici_arm_1',
+    this.codePrefix,
   });
 
-  String get id => controller.text.trim();
+  /// What the evaluator typed, without the spaces around it.
+  String get typed => controller.text.trim();
+
+  /// The code of the participant: what was typed, written the one way of
+  /// the study (`8` and `R4H_8` are `R4H008`). It is the REDCap record, the
+  /// folder and the start of the file names.
+  String get id => ParticipantCode.normalize(controller.text, codePrefix?.call());
 
   TextEditingController serialOf(String sensorId, {String initial = ''}) =>
       serials.putIfAbsent(sensorId, () => TextEditingController(text: initial));
@@ -206,6 +225,9 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
   /// While the phones' files go to REDCap: which one (e.g. «2 de 5»).
   String? _sendingPhone;
 
+  /// True while a saved video is being checked.
+  bool _checkingVideo = false;
+
   /// Protocol and sensors of the session (null: numbered activities).
   ActivityBattery? _battery;
 
@@ -228,6 +250,10 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
 
   /// What was loaded automatically for the first participant.
   String? _setupNote;
+
+  /// The sessions folder came from study_hub: the one saved on this
+  /// computer does not replace it.
+  bool _rootFromStudyHub = false;
 
   static const Map<String, String> _defaultEvents = {
     'da_0__visita_inici_arm_1': 'Visita Inicial (Día 0)',
@@ -294,7 +320,7 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
     root ??= await SetupPrefs.defaultDataRoot();
     if (!mounted) return;
     setState(() {
-      _dataRoot = root;
+      if (!_rootFromStudyHub) _dataRoot = root;
       if (operators != null && operators.isNotEmpty && _operatorNames.isEmpty) _setOperators(operators);
       if (syncKind != null && _syncKind == null) _syncKind = SyncKind.parse(syncKind);
     });
@@ -391,14 +417,22 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
     await _loadCalibration();
   }
 
-  /// Where the files of [group] go: `<root>/<study>_<ID>/<visit>` under
-  /// the parent folder.
+  /// What to type as the ID: the code of the study of the chosen protocol
+  /// (`R4H001`), or just its number.
+  String get _codeHint {
+    final prefix = SessionStore.studyCode(_battery?.study);
+    return prefix.isEmpty
+        ? 'Ej. 001'
+        : 'Ej. ${ParticipantCode.normalize('1', prefix)} (o solo el número)';
+  }
+
+  /// Where the files of [group] go: `<root>/<participant code>/<visit>`
+  /// under the parent folder.
   String _folderOf(ParticipantFieldGroup group) {
     final root = _dataRoot ?? '...';
     final id = group.id.isEmpty ? '<ID>' : group.id;
     return SessionStore.defaultFolder(
       root,
-      _battery?.study,
       ParticipantEntry(participantId: id, redcapEventName: group.eventName),
     );
   }
@@ -440,10 +474,61 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
       for (final group in _participants) {
         _onParticipantIdChanged(group);
       }
+      _applyStudyHubLaunch(StudyHubLaunch.take());
     } catch (e) {
       debugPrint('[SETUP] No se pudieron cargar los protocolos: $e');
       if (mounted) setState(() => _loadingProtocols = false);
     }
+  }
+
+  /// study_hub opened LPT for a participant's visit: their code, the visit,
+  /// the protocol, the sessions folder and every unit's serial number and
+  /// "initialized" mark come from the plan prepared there. All of it stays
+  /// editable: a unit may be swapped at the last minute.
+  void _applyStudyHubLaunch(StudyHubLaunch? launch) {
+    if (launch == null || _participants.isEmpty) return;
+    final group = _participants.first;
+    // The code first: a remembered setup of this participant may load, and
+    // what study_hub sends goes over it.
+    group.controller.text = launch.participant;
+    final event = launch.redcapEvent;
+    final knownEvent = event == null || _eventOptions.containsKey(event);
+    if (event != null && knownEvent) _onMomentChanged(group, event);
+    final protocol = _protocolById(launch.protocolId);
+    final planned = {for (final u in launch.units) u.sensorId};
+    setState(() {
+      // Of an earlier session only what study_hub does not plan stays (the
+      // Polar ones): an old serial must not pass for a planned one.
+      final base = protocol ?? _battery;
+      if (base != null) {
+        _setBattery(ProtocolLibrary.carrySensorDetails(
+          base.copyWith(sensors: [
+            for (final s in base.sensors) planned.contains(s.sensorId) ? s.copyWith(clearSerial: true) : s,
+          ]),
+          [
+            for (final s in _battery?.sensors ?? const <SessionSensor>[])
+              if (!planned.contains(s.sensorId)) s,
+          ],
+        ));
+      }
+      if (launch.dataRoot != null) {
+        _dataRoot = launch.dataRoot;
+        _rootFromStudyHub = true;
+      }
+      group.initialized.clear();
+      for (final u in launch.units) {
+        (u.isLab ? group.serialOf(u.sensorId) : group.freeLivingSerialOf(u.sensorId)).text = u.serial;
+        if (u.initialized) group.initialized.add('${u.isLab ? 'lab' : 'free_living'}:${u.sensorId}');
+      }
+      final serials = launch.units.where((u) => u.serial.isNotEmpty).length;
+      _setupNote = [
+        'Preparado en study_hub: ${group.id}${launch.visitLabel == null ? '' : ', ${launch.visitLabel}'}. '
+            '$serials de ${launch.units.length} números de serie.',
+        if (!knownEvent) 'La visita $event no está en este ordenador: elígela arriba.',
+        if (launch.protocolId != null && protocol == null)
+          'El protocolo ${launch.protocolId} no está en este ordenador: elígelo aquí.',
+      ].join(' ');
+    });
   }
 
   // ===========================================================================
@@ -724,6 +809,62 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
     );
   }
 
+  /// Reads what a saved video holds (how long its picture and its sound
+  /// last, how many images, what they take minute by minute) without
+  /// playing it and without taking it out of this computer.
+  Future<void> _checkSavedVideo() async {
+    const typeGroup = XTypeGroup(label: 'Vídeo MP4', extensions: ['mp4']);
+    final file = await openFile(acceptedTypeGroups: [typeGroup], initialDirectory: _dataRoot);
+    if (file == null || !mounted) return;
+    setState(() => _checkingVideo = true);
+    final check = await VideoFileCheck.run(file.path);
+    if (!mounted) return;
+    setState(() => _checkingVideo = false);
+    final report = '${check.report}\n\nLab Protocol Timer $appVersionName';
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: _card,
+        title: const Text('Comprobación del vídeo'),
+        content: SizedBox(
+          width: 680,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              report,
+              key: const ValueKey('video_check_report'),
+              style: const TextStyle(fontFamily: 'Consolas', fontSize: 13, height: 1.35),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () => Clipboard.setData(ClipboardData(text: report)),
+            icon: const Icon(Icons.copy_rounded, size: 18),
+            label: const Text('Copiar'),
+          ),
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cerrar')),
+        ],
+      ),
+    );
+  }
+
+  /// Opens the folder where this computer keeps the log of the app
+  /// (`%APPDATA%\com.example\training_timer\logs`): the file asked for when
+  /// something fails, which is of this computer and of this Windows user,
+  /// and which nobody finds by hand.
+  Future<void> _openLogFolder() async {
+    final folder = appLogDirectory;
+    final opened = folder != null && await openFolder(folder);
+    if (opened || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(folder == null
+            ? 'LPT no está escribiendo su registro en este ordenador.'
+            : 'No se pudo abrir la carpeta del registro: $folder'),
+      ));
+  }
+
   Future<void> _deleteCustomProtocol() async {
     final battery = _battery;
     if (battery == null) return;
@@ -763,6 +904,7 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
     final group = ParticipantFieldGroup(
       controller: TextEditingController(text: initialId),
       eventName: initialEvent ?? _eventOptions.keys.first,
+      codePrefix: () => SessionStore.studyCode(_battery?.study),
     );
     group.controller.addListener(() => _onParticipantIdChanged(group));
     setState(() => _participants.add(group));
@@ -1030,7 +1172,8 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
           backgroundColor: _card,
           title: const Text('Dispositivos sin marcar'),
           content: Text(
-            'Sin marcar como inicializados (o Polar sin conectar):\n${notReady.join('\n')}\n\n¿Pasar a la sesión igualmente?',
+            'Sin marcar como inicializados (o Polar sin conectar o sin todas sus señales):\n'
+            '${notReady.join('\n')}\n\n¿Pasar a la sesión igualmente?',
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Volver')),
@@ -1333,16 +1476,24 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
             ),
             decoration: _decoration(
               label: 'ID / CÓDIGO *',
-              hint: 'Ej. 1, 2, 3,...',
+              hint: _codeHint,
               icon: Icons.person_pin_rounded,
             ),
             validator: (val) {
-              final id = (val ?? '').trim();
+              final id = ParticipantCode.normalize(val ?? '', item.codePrefix?.call());
               if (id.isEmpty) return 'Requerido';
               if (_participants.where((p) => p.id == id).length > 1) return 'ID repetido';
               return null;
             },
           ),
+          if (item.typed.isNotEmpty && item.id != item.typed) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Código del participante: ${item.id}',
+              key: ValueKey('participant-code-$index'),
+              style: TextStyle(color: _accent, fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+          ],
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
             // Built again when the visits of the project change.
@@ -1366,17 +1517,21 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
   int get _deviceCount => _layoutSensors.fold(0, (n, s) => n + (s.inLab ? 1 : 0) + (s.inFreeLiving ? 1 : 0));
 
   /// Devices of [group] not ready yet: not ticked, or a Polar of the
-  /// laboratory not linked in the monitor.
+  /// laboratory not linked in the monitor, or linked without every signal.
   List<String> _uninitialized(ParticipantFieldGroup group) => [
         for (final s in _layoutSensors) ...[
-          if (s.inLab && !_labReady(group, s)) s.displayName,
+          if (s.inLab && !_labReady(group, s))
+            switch (s.connection == 'live' ? _liveOf(group, s) : null) {
+              final d? when d.connected => '${s.displayName} (conectado sin ${d.missing.join(', ')})',
+              _ => s.displayName,
+            },
           if (s.inFreeLiving && !group.initialized.contains('free_living:${s.sensorId}'))
             '${s.displayName} · vida libre',
         ],
       ];
 
   bool _labReady(ParticipantFieldGroup group, SessionSensor s) =>
-      s.connection == 'live' ? _liveOf(group, s)?.connected ?? false : group.initialized.contains('lab:${s.sensorId}');
+      s.connection == 'live' ? _liveOf(group, s)?.ready ?? false : group.initialized.contains('lab:${s.sensorId}');
 
   /// What the monitor says of the Polar [sensor] of [group].
   LiveDeviceState? _liveOf(ParticipantFieldGroup group, SessionSensor sensor) {
@@ -1460,6 +1615,13 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
     final pal = context.pal;
     final (text, color) = switch (live) {
       null => (_live == null ? 'Abriendo el monitor…' : 'No está en el monitor', pal.on54),
+      // Connected is not ready: a Verity Sense that Windows has not paired
+      // gives its heart rate and nothing else.
+      // What is missing goes before the name: the row has two lines.
+      final d when d.connected && d.missing.isNotEmpty => (
+          'Conectado sin ${d.missing.join(', ')}${d.name == null ? '' : ' · ${d.name}'}',
+          pal.warn,
+        ),
       final d when d.connected => (
           'Conectado${d.name == null ? '' : ' · ${d.name}'}${d.hr > 0 ? ' · ${d.hr} lpm' : ''}',
           pal.good,
@@ -1468,6 +1630,35 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
       final d when d.state == 'error' => (d.message.isEmpty ? 'Error de conexión' : d.message, pal.bad),
       _ => ('Sin conectar', pal.on60),
     };
+    final row = _liveRowLine(group, sensor, live, text, color);
+    if (live == null || !live.connected || live.missing.isEmpty) return row;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        row,
+        LinkProblemBox(
+          key: ValueKey('live-problem-${identityHashCode(group)}-${sensor.sensorId}'),
+          text: live.problem == null
+              ? 'El sensor está conectado, pero no envía ${live.missing.join(', ')}. Pulsa «Reintentar»; '
+                  'si sigue igual, desconéctalo y vuelve a conectarlo.'
+              : '${live.problem}.',
+          onOpenBluetooth: live.pairing == null ? null : () => unawaited(openWindowsBluetoothSettings()),
+          onForgetPairing: live.pairing == null || live.pairing == 'notPaired'
+              ? null
+              : () => unawaited(_retryLive(live, forget: true)),
+          onRetry: () => unawaited(_retryLive(live)),
+        ),
+      ],
+    );
+  }
+
+  Widget _liveRowLine(
+    ParticipantFieldGroup group,
+    SessionSensor sensor,
+    LiveDeviceState? live,
+    String text,
+    Color color,
+  ) {
     return Padding(
       padding: const EdgeInsets.only(top: 2),
       child: Row(
@@ -1516,6 +1707,21 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
   Future<void> _disconnectLive(LiveDeviceState live, SessionSensor sensor) async {
     await widget.monitor.send(WindowMessages.liveDisconnect, {'device_id': live.deviceId});
     await _refreshLive();
+  }
+
+  /// Has the monitor connect [live] again, to bring the signals it lacks;
+  /// with [forget], after removing the pairing Windows holds of it.
+  Future<void> _retryLive(LiveDeviceState live, {bool forget = false}) async {
+    final answer = await widget.monitor.send(
+      WindowMessages.liveRetry,
+      {'device_id': live.deviceId, 'action': forget ? 'forget' : 'retry'},
+    );
+    await _refreshLive();
+    final message = answer is Map ? answer['message']?.toString() : null;
+    if (message == null || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 8)));
   }
 
   Widget _participantSensorsCard(ParticipantFieldGroup group, int index) {
@@ -2094,7 +2300,7 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
                                 Center(
                                   child: Tooltip(
                                     message: 'Para una sesión que se guardó sin llegar a REDCap: elige su carpeta '
-                                        '(por ejemplo R4H_001\\D0) y se envía lo que quedó pendiente.',
+                                        '(por ejemplo R4H001\\D0) y se envía lo que quedó pendiente.',
                                     child: TextButton.icon(
                                       onPressed: _sendingSaved ? null : _sendSavedSession,
                                       style: TextButton.styleFrom(foregroundColor: context.pal.on60),
@@ -2122,6 +2328,20 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
                                     ),
                                   ),
                                 ),
+                                Center(
+                                  child: Tooltip(
+                                    message: 'Elige un vídeo de una sesión (video_….mp4): dice cuánto duran su imagen y su '
+                                        'sonido, cuántas imágenes tiene y lo que ocupa minuto a minuto. No lo abre ni lo '
+                                        'saca de este ordenador.',
+                                    child: TextButton.icon(
+                                      key: const ValueKey('check_video'),
+                                      onPressed: _checkingVideo ? null : _checkSavedVideo,
+                                      style: TextButton.styleFrom(foregroundColor: context.pal.on60),
+                                      icon: const Icon(Icons.movie_filter_outlined, size: 18),
+                                      label: Text(_checkingVideo ? 'Comprobando el vídeo…' : 'Comprobar un vídeo grabado…'),
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
                     ),
@@ -2129,6 +2349,45 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
                 ),
               ),
               const Positioned(top: 8, right: 8, child: ThemeToggleButton()),
+              // Which build is running, and what it has logged: both are
+              // asked every time something fails, and the log is in a
+              // folder that Windows hides.
+              Positioned(
+                left: 12,
+                bottom: 4,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Versión $appVersionName',
+                      key: const Key('app_version'),
+                      style: TextStyle(color: context.pal.on38, fontSize: 11),
+                    ),
+                    const SizedBox(width: 4),
+                    Tooltip(
+                      message: 'Abre la carpeta del registro de LPT en este ordenador. Cuando algo falle, '
+                          'envía el archivo lpt_<fecha>.log del día del fallo.',
+                      child: InkWell(
+                        key: const Key('open_log_folder'),
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () => unawaited(_openLogFolder()),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                          child: Text(
+                            'Carpeta del registro',
+                            style: TextStyle(
+                              color: context.pal.on54,
+                              fontSize: 11,
+                              decoration: TextDecoration.underline,
+                              decorationColor: context.pal.on38,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),

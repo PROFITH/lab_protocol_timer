@@ -96,28 +96,28 @@ void main() {
           [60, 60, 60]);
       expect(lab.where((a) => a.redcap?.doneField == 'chairstand_realiza'),
           hasLength(1));
-      // Waits: the first treadmill stage, the bike, the rest, the first
-      // running stage, the recovery and the final box.
+      // Waits: the first treadmill stage, the bike, the first running
+      // stage and the recovery.
+      // Only the start of each name: speeds and stages can change in the file.
       final waits = r4h.activities.where((a) => a.waitBefore).map((a) => a.name);
       expect(waits, [
-        'Tumbado en reposo',
-        'Caminar en cinta 3,0 km/h',
-        'Bicicleta 60 rpm, carga ligera',
-        'Descanso sentado',
-        'Correr en cinta 8 km/h',
-        'Recuperación sentado',
+        startsWith('Tumbado en reposo'),
+        startsWith('Caminar en cinta'),
+        startsWith('Bicicleta'),
+        startsWith('Correr en cinta'),
+        startsWith('Recuperación'),
       ]);
       // Treadmill stages follow on without preparation, so the lap pressed
       // when the treadmill starts is the start of the first stage.
       final belt = lab.where((a) => a.name.contains('en cinta')).toList();
-      expect(belt, hasLength(13));
+      expect(belt, isNotEmpty);
       expect(belt.every((a) => a.prepSeconds == 0), isTrue);
       // No Cooper or 6-minute walk on day 0: running and Cooper never on
       // the same day.
       expect(lab.any((a) => a.name.contains('Cooper')), isFalse);
       expect(lab.any((a) => a.name.contains('6 minutos')), isFalse);
-      expect(r4h.sync.kind, SyncKind.clap);
-      expect(r4h.sync.auto, AutoSync.everyStatic);
+      expect(r4h.sync.kind, SyncKind.jump);
+      expect(r4h.sync.auto, AutoSync.marked);
       for (final a in lab) {
         expect(a.instructions, isNotNull, reason: a.name);
         expect(activityAnimations, contains(a.animation), reason: a.name);

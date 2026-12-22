@@ -5,6 +5,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../models/activity_battery.dart';
+import '../session/protocol_engine.dart';
 import '../services/compendium.dart';
 import '../services/protocol_library.dart';
 import 'setup_format.dart';
@@ -233,6 +234,20 @@ class _ProtocolEditorPageState extends State<ProtocolEditorPage> {
   Widget _buildActivities() {
     return Column(
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+          child: DropdownButtonFormField<AutoSync>(
+            key: const ValueKey('sync_auto'),
+            initialValue: _battery.sync.auto,
+            decoration: _decoration('Cuándo pide palmada o salto'),
+            items: [
+              for (final auto in AutoSync.values) DropdownMenuItem(value: auto, child: Text(auto.label)),
+            ],
+            onChanged: (auto) => setState(
+              () => _battery = _battery.copyWith(sync: _battery.sync.copyWith(auto: auto)),
+            ),
+          ),
+        ),
         Expanded(
           child: ReorderableListView.builder(
             padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
@@ -255,6 +270,8 @@ class _ProtocolEditorPageState extends State<ProtocolEditorPage> {
                   'duración del Research Monitor',
                 if (a.prepSeconds != null || a.postSeconds != null)
                   'estático ${a.prepSeconds ?? '–'} s / ${a.postSeconds ?? '–'} s',
+                if (a.syncBefore != null) 'al empezar: ${a.syncBefore!.label.toLowerCase()}',
+                if (a.syncAfter != null) 'al acabar: ${a.syncAfter!.label.toLowerCase()}',
                 if (a.isCalibration) '${a.faces ?? 6} caras',
               ].join(' · ');
               return Card(
@@ -427,6 +444,8 @@ class _ActivityDialogState extends State<_ActivityDialog> {
   late final _instructions =
       TextEditingController(text: widget.initial?.instructions);
   late String? _animation = widget.initial?.animation;
+  late SyncMark? _syncBefore = widget.initial?.syncBefore;
+  late SyncMark? _syncAfter = widget.initial?.syncAfter;
   late ActivityKind _kind = widget.initial?.kind ?? ActivityKind.activity;
   late String? _code = widget.initial?.compendiumCode;
   late double? _met = widget.initial?.met;
@@ -494,6 +513,10 @@ class _ActivityDialogState extends State<_ActivityDialog> {
         clearPrep: prep == null,
         postSeconds: post,
         clearPost: post == null,
+        syncBefore: _syncBefore,
+        clearSyncBefore: calibration || _syncBefore == null,
+        syncAfter: _syncAfter,
+        clearSyncAfter: calibration || _syncAfter == null,
         faces: calibration ? int.tryParse(_faces.text.trim()) : null,
         clearFaces: !calibration,
         notes: notes.isEmpty ? null : notes,
@@ -505,6 +528,22 @@ class _ActivityDialogState extends State<_ActivityDialog> {
       ),
     );
   }
+
+  Widget _syncField(String label, String key, SyncMark? value, ValueChanged<SyncMark?> onChanged) =>
+      DropdownButtonFormField<SyncMark?>(
+        key: ValueKey(key),
+        initialValue: value,
+        isExpanded: true,
+        decoration: _decoration(
+          label,
+          helper: 'Necesita ${ProtocolEngine.minStaticForAutoCue} s de estático o más',
+        ),
+        items: [
+          const DropdownMenuItem<SyncMark?>(value: null, child: Text('Lo que diga el protocolo')),
+          for (final mark in SyncMark.values) DropdownMenuItem<SyncMark?>(value: mark, child: Text(mark.label)),
+        ],
+        onChanged: onChanged,
+      );
 
   String? _optionalSeconds(String? value, {bool allowZero = true}) {
     if (value == null || value.trim().isEmpty) return null;
@@ -655,6 +694,22 @@ class _ActivityDialogState extends State<_ActivityDialog> {
                     ),
                   ],
                 ),
+                if (!calibration) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _syncField('Sincronía en el estático inicial', 'sync_before', _syncBefore,
+                            (v) => setState(() => _syncBefore = v)),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _syncField('Sincronía en el estático final', 'sync_after', _syncAfter,
+                            (v) => setState(() => _syncAfter = v)),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _notes,
@@ -1077,7 +1132,7 @@ class _SensorDialogState extends State<_SensorDialog> {
                   decoration: _decoration(
                     'ID del sensor',
                     helper: 'Clave en el manifiesto y en el nombre de los '
-                        'archivos (R4H_03_D0_<ID>.cwa).',
+                        'archivos (R4H003_D0_<ID>.cwa).',
                   ),
                   onChanged: (_) => _idEdited = true,
                   validator: (v) {
