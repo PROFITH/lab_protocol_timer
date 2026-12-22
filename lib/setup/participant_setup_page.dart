@@ -23,6 +23,7 @@ import '../models/participant_code.dart';
 import '../services/lab_redcap_service.dart';
 import '../services/phone_records_import.dart';
 import '../services/protocol_library.dart';
+import '../services/study_hub_launch.dart';
 import '../services/redcap_connection.dart';
 import '../services/redcap_resend.dart';
 import '../services/video_file_check.dart';
@@ -250,6 +251,10 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
   /// What was loaded automatically for the first participant.
   String? _setupNote;
 
+  /// The sessions folder came from study_hub: the one saved on this
+  /// computer does not replace it.
+  bool _rootFromStudyHub = false;
+
   static const Map<String, String> _defaultEvents = {
     'da_0__visita_inici_arm_1': 'Visita Inicial (Día 0)',
     'da_8__visita_final_arm_1': 'Visita Final (Día 8)',
@@ -315,7 +320,7 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
     root ??= await SetupPrefs.defaultDataRoot();
     if (!mounted) return;
     setState(() {
-      _dataRoot = root;
+      if (!_rootFromStudyHub) _dataRoot = root;
       if (operators != null && operators.isNotEmpty && _operatorNames.isEmpty) _setOperators(operators);
       if (syncKind != null && _syncKind == null) _syncKind = SyncKind.parse(syncKind);
     });
@@ -469,10 +474,61 @@ class _ParticipantSetupPageState extends State<ParticipantSetupPage> {
       for (final group in _participants) {
         _onParticipantIdChanged(group);
       }
+      _applyStudyHubLaunch(StudyHubLaunch.take());
     } catch (e) {
       debugPrint('[SETUP] No se pudieron cargar los protocolos: $e');
       if (mounted) setState(() => _loadingProtocols = false);
     }
+  }
+
+  /// study_hub opened LPT for a participant's visit: their code, the visit,
+  /// the protocol, the sessions folder and every unit's serial number and
+  /// "initialized" mark come from the plan prepared there. All of it stays
+  /// editable: a unit may be swapped at the last minute.
+  void _applyStudyHubLaunch(StudyHubLaunch? launch) {
+    if (launch == null || _participants.isEmpty) return;
+    final group = _participants.first;
+    // The code first: a remembered setup of this participant may load, and
+    // what study_hub sends goes over it.
+    group.controller.text = launch.participant;
+    final event = launch.redcapEvent;
+    final knownEvent = event == null || _eventOptions.containsKey(event);
+    if (event != null && knownEvent) _onMomentChanged(group, event);
+    final protocol = _protocolById(launch.protocolId);
+    final planned = {for (final u in launch.units) u.sensorId};
+    setState(() {
+      // Of an earlier session only what study_hub does not plan stays (the
+      // Polar ones): an old serial must not pass for a planned one.
+      final base = protocol ?? _battery;
+      if (base != null) {
+        _setBattery(ProtocolLibrary.carrySensorDetails(
+          base.copyWith(sensors: [
+            for (final s in base.sensors) planned.contains(s.sensorId) ? s.copyWith(clearSerial: true) : s,
+          ]),
+          [
+            for (final s in _battery?.sensors ?? const <SessionSensor>[])
+              if (!planned.contains(s.sensorId)) s,
+          ],
+        ));
+      }
+      if (launch.dataRoot != null) {
+        _dataRoot = launch.dataRoot;
+        _rootFromStudyHub = true;
+      }
+      group.initialized.clear();
+      for (final u in launch.units) {
+        (u.isLab ? group.serialOf(u.sensorId) : group.freeLivingSerialOf(u.sensorId)).text = u.serial;
+        if (u.initialized) group.initialized.add('${u.isLab ? 'lab' : 'free_living'}:${u.sensorId}');
+      }
+      final serials = launch.units.where((u) => u.serial.isNotEmpty).length;
+      _setupNote = [
+        'Preparado en study_hub: ${group.id}${launch.visitLabel == null ? '' : ', ${launch.visitLabel}'}. '
+            '$serials de ${launch.units.length} números de serie.',
+        if (!knownEvent) 'La visita $event no está en este ordenador: elígela arriba.',
+        if (launch.protocolId != null && protocol == null)
+          'El protocolo ${launch.protocolId} no está en este ordenador: elígelo aquí.',
+      ].join(' ');
+    });
   }
 
   // ===========================================================================

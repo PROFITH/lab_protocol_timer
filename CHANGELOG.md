@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.9] - unreleased
+
+Not published: tried from the pull request until there is a stable version.
+
+### Added
+
+- **Opened from study_hub, LPT starts filled in.** The participant code, the visit, its protocol, the sessions folder, the serial number of each unit (laboratory and free living) and its «Inicializado» mark come from the plan prepared in study_hub, and the preparation screen says so with how many serial numbers it brings. Everything stays editable. study_hub passes a file in the environment variable `STUDY_HUB_LAUNCH`; opened on its own, LPT works as before. An old serial number remembered on the computer does not stand in for one that is missing from the plan. If the visit or the protocol is not on that computer, it is said.
+- The version is shown in a corner of the Research Monitor too (the start screen already had it).
+
 ## [1.5.8] - 2026-12-12
 
 After the test of 12/12/2026 with v1.5.7: the Polar Verity Sense could not be connected because the Windows prompt to allow it («Permitir») did not appear. Pairing a sensor is done by Windows, not by the app, and the way the app connects and waits for it is the one of v1.4.1. Why Windows did not ask that day is not known: the log of that computer has not been seen. What the app did wrong around it is fixed here, and it no longer depends on that prompt being seen. Tried with a simulated Bluetooth only, not with a real sensor.

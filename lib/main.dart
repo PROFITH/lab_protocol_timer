@@ -10,6 +10,7 @@ import 'session/session_controller.dart';
 import 'session/timer_page.dart';
 import 'setup/participant_setup_page.dart';
 import 'ui/app_theme.dart';
+import 'ui/version_corner.dart';
 import 'utils/app_log.dart';
 import 'utils/self_test.dart';
 import 'windows/monitor_popout.dart';
@@ -87,7 +88,10 @@ Future<void> main(List<String> args) async {
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,
           themeMode: mode,
-          builder: selfTestRequested ? (context, child) => SelfTestOverlay(child: child!) : null,
+          builder: (context, child) {
+            final page = VersionCorner(child: child!);
+            return selfTestRequested ? SelfTestOverlay(child: page) : page;
+          },
           home: const ResearchMonitorHost(
             protocolConfiguration: defaultProtocolConfiguration,
           ),
