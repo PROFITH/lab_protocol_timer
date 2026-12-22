@@ -299,7 +299,7 @@
       "instructions": "Siéntate y descansa. Puedes beber agua."
     },
     {
-      "name": "Correr en cinta 8 km/h",
+      "name": "Correr en cinta 8 km/h (7:30 min/km)",
       "compendium_code": "12030",
       "met": 8.5,
       "duration_seconds": 120,
@@ -311,7 +311,7 @@
       "notes": "Programa de la cinta: 5 tramos de 2 min seguidos (8, 10, 12 y 14 km/h al 0 %; 10 km/h al 5 %). Pulsa «Siguiente» (lap) justo cuando arranque la cinta. Si 14 km/h es demasiado para el corredor, ajusta el programa antes de empezar."
     },
     {
-      "name": "Correr en cinta 10 km/h",
+      "name": "Correr en cinta 10 km/h (6:00 min/km)",
       "compendium_code": "12050",
       "met": 9.3,
       "duration_seconds": 120,
@@ -321,7 +321,7 @@
       "instructions": "Corre a la velocidad de la cinta."
     },
     {
-      "name": "Correr en cinta 12 km/h",
+      "name": "Correr en cinta 12 km/h (5:00 min/km)",
       "compendium_code": "12080",
       "met": 11.8,
       "duration_seconds": 120,
@@ -331,17 +331,7 @@
       "instructions": "Corre a la velocidad de la cinta."
     },
     {
-      "name": "Correr en cinta 14 km/h",
-      "compendium_code": "12100",
-      "met": 12.5,
-      "duration_seconds": 120,
-      "prep_seconds": 0,
-      "post_seconds": 0,
-      "animation": "run",
-      "instructions": "Corre a la velocidad de la cinta."
-    },
-    {
-      "name": "Correr en cinta 10 km/h, pendiente 5 %",
+      "name": "Correr en cinta 10 km/h (6:00 min/km), pendiente 5 %",
       "compendium_code": "12260",
       "met": 13.3,
       "duration_seconds": 120,
