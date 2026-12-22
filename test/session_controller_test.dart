@@ -596,7 +596,7 @@ void main() {
       'sync': {'auto': 'off'},
       'activities': [
         {'name': 'Caminar despacio', 'duration_seconds': 10, 'prep_seconds': 5, 'post_seconds': 0},
-        {'name': 'Caminar rápido', 'duration_seconds': 10, 'prep_seconds': 0, 'post_seconds': 5},
+        {'name': 'Caminar rápido (6:00 min/km)', 'duration_seconds': 10, 'prep_seconds': 0, 'post_seconds': 5},
       ],
     });
     final c = SessionController(

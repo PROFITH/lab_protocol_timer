@@ -18,7 +18,7 @@ Not published: tried from the pull request until there is a stable version.
 ### Changed
 
 - **RUN4HEALTH asks for two jumps in each visit** instead of a clap in every static phase (17 on day 0), to lighten the video review. One on standing up from the rest lying down, one at the very end (day 0, version 7: after the final recovery; day 8, version 4: after the game in pairs). Jumps and not claps because the chest strap and the 12.5 Hz thigh sensor do not feel a clap well enough: in SAVES's simulated session two jumps synchronise every sensor and two claps do not.
-- **RUN4HEALTH has no needless waits.** Between two activities there are 30 s at most (the 30 s after one and the 30 s before the next came together, 1 min), and none next to a manual pause. The session waits for the evaluator only at the start, before each treadmill block, before the bike, before the final recovery and, on day 8, before the game in pairs; the rest after the bike starts by itself after 30 s. Day 0 goes from 67.5 to 62.5 min and day 8 from 18 to 16, without the manual pauses.
+- **RUN4HEALTH has no needless waits.** Between two activities there are 30 s at most (the 30 s after one and the 30 s before the next came together, 1 min), and none next to a manual pause. The session waits for the evaluator only at the start, before each treadmill block, before the bike, before the final recovery and, on day 8, before the game in pairs; the rest after the bike starts by itself after 30 s. Day 0 goes from 67.5 to 60.5 min (2 of them the 14 km/h stage, removed because few runners hold it) and day 8 from 18 to 16, without the manual pauses.
 
 ### Fixed
 

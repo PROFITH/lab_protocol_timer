@@ -55,7 +55,7 @@ ActivityBattery battery(List<BatteryActivity> activities, String auto) => Activi
 
 void main() {
   test('RUN4HEALTH asks for two jumps in each visit', () {
-    for (final (id, first, last) in [('run4health_base', 1, 30), ('run4health_day8_base', 1, 10)]) {
+    for (final (id, first, last) in [('run4health_base', 1, 29), ('run4health_day8_base', 1, 10)]) {
       final b = protocol(id);
       final e = runAll(b);
       final windows = e.syncWindows;

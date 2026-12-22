@@ -308,7 +308,7 @@
       "animation": "run",
       "instructions": "Corre a la velocidad de la cinta.",
       "wait_before": true,
-      "notes": "Programa de la cinta: 5 tramos de 2 min seguidos (8, 10, 12 y 14 km/h al 0 %; 10 km/h al 5 %). Pulsa «Siguiente» (lap) justo cuando arranque la cinta. Si 14 km/h es demasiado para el corredor, ajusta el programa antes de empezar."
+      "notes": "Programa de la cinta: 4 tramos de 2 min seguidos (8, 10 y 12 km/h al 0 %; 10 km/h al 5 %). Pulsa «Siguiente» (lap) justo cuando arranque la cinta."
     },
     {
       "name": "Correr en cinta 10 km/h (6:00 min/km)",

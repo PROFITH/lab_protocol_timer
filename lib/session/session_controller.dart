@@ -1136,8 +1136,11 @@ class SessionController extends ChangeNotifier {
     }
   }
 
-  /// Name of an activity to be read aloud.
-  String _spoken(ActivityPlan plan) => plan.name == null ? 'Actividad ${plan.index}' : plan.name!.toLowerCase();
+  /// Name of an activity to be read aloud, without what is in brackets: the
+  /// voice would read a pace (7:30 min/km) as a time of day.
+  String _spoken(ActivityPlan plan) => plan.name == null
+      ? 'Actividad ${plan.index}'
+      : plan.name!.replaceAll(RegExp(r'\s*\([^)]*\)'), '').toLowerCase();
 
   void _speakPhase(ActivityPlan plan, SessionPhase phase, int attempt, {required bool first}) {
     final count = activityCount;
