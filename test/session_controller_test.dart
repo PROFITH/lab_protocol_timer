@@ -421,6 +421,7 @@ void main() {
     expect(summary.videoProblems.single, startsWith('Cámara de sala: IMAGEN PARADA 41 min'));
     final saved = monitor.sent.lastWhere((m) => m.$1 == WindowMessages.sessionSaved).$2 as Map;
     expect(saved['video_problems'], hasLength(1));
+    await c.store?.close(); // its files are still being written
     c.dispose();
   });
 
@@ -437,6 +438,7 @@ void main() {
     final manifest = jsonDecode(File('$dir/session_manifest.json').readAsStringSync()) as Map;
     expect(manifest['software'], {'name': 'lab_protocol_timer', 'version': appVersion});
     expect(manifest['schema_version'], '1.1', reason: 'an addition to the manifest, not another format');
+    await c.store?.close(); // its files are still being written
     c.dispose();
   });
 
@@ -450,6 +452,7 @@ void main() {
     expect(summary!.videoProblems, isEmpty);
     final saved = monitor.sent.lastWhere((m) => m.$1 == WindowMessages.sessionSaved).$2 as Map;
     expect(saved.containsKey('video_problems'), isFalse);
+    await c.store?.close(); // its files are still being written
     c.dispose();
   });
 
@@ -485,6 +488,7 @@ void main() {
     final events = File('$dir/${SessionStore.eventsFile}').readAsStringSync();
     expect(events, contains('redcap_skipped'));
     expect(events, isNot(contains('redcap_failed')));
+    await c.store?.close(); // its files are still being written
     c.dispose();
   });
 
@@ -548,6 +552,7 @@ void main() {
     // The session and the summary went in all the same.
     expect(sent.any((r) => r.containsKey('ws_session_id')), isTrue);
     expect(sent.any((r) => r.containsKey('lab_total_stations')), isTrue);
+    await c.store?.close(); // its files are still being written
     c.dispose();
   });
 
@@ -578,6 +583,7 @@ void main() {
     expect(audio.said.length, before, reason: 'voice is off');
     expect(audio.played, contains(SessionSound.countdown));
     expect(audio.played, contains(SessionSound.go));
+    await c.store?.close(); // its files are still being written
     c.dispose();
   });
 
@@ -612,6 +618,7 @@ void main() {
     ]);
     // No end beep between the two speeds, only after the last one.
     expect(audio.played.where((s) => s == SessionSound.end), hasLength(1));
+    await c.store?.close(); // its files are still being written
     c.dispose();
   });
 }
