@@ -292,12 +292,12 @@ void main() {
     expect(prefs.getString('lpt_operator'), isNull);
     second.dispose();
 
-    // Next participants, new or returning: jump again without touching it,
+    // Next participants, new or returning: clap again without touching it,
     // and the protocol is not marked as modified. A returning participant
     // gets their serials back.
     for (final id in ['P03', 'P02', 'P01']) {
       final next = await startSession(tester, id, calibratedToday: true);
-      expect(next!.battery!.sync.kind, SyncKind.jump, reason: id);
+      expect(next!.battery!.sync.kind, SyncKind.clap, reason: id);
       // (P01 comes back with a serial, which counts as an edited protocol.)
       if (id != 'P01') expect(find.textContaining('(modificado)'), findsNothing, reason: id);
       final h10 = next.participants.single.sensors.firstWhere((s) => s.sensorId == 'polar_h10');
