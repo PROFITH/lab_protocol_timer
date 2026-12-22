@@ -238,7 +238,7 @@ void main() {
     // The only evaluator remembered by 1.3.x fills the first of two fields.
     SharedPreferences.setMockInitialValues({'lpt_data_root': root.path, 'lpt_operator': 'OLD'});
 
-    // Nothing chosen yet: the protocol's own clap. The serial typed for the
+    // Nothing chosen yet: the protocol's own jump. The serial typed for the
     // participant goes with their sensors. Three evaluators (a third field
     // added).
     final first = await startSession(
@@ -250,7 +250,7 @@ void main() {
     );
     expect(first!.operators, ['JHM', 'MDF', 'SPR']);
     expect(first.operator, 'JHM, MDF, SPR');
-    expect(first.battery!.sync.kind, SyncKind.clap);
+    expect(first.battery!.sync.kind, SyncKind.jump);
     final worn = first.participants.single.sensors;
     expect(worn.map((s) => s.sensorId), isNot(contains('cam_room')));
     expect(worn.firstWhere((s) => s.sensorId == 'polar_h10').serial, 'C0FFEE');
@@ -271,11 +271,11 @@ void main() {
       'calibration_end,,${t1.toIso8601String()},,\n',
     );
 
-    // Jump chosen: it goes to the session and is kept on this computer.
+    // Clap chosen: it goes to the session and is kept on this computer.
     final second = await startSession(
       tester,
       'P02',
-      choose: SyncKind.jump,
+      choose: SyncKind.clap,
       calibratedToday: true,
       verityOnlyPulse: true,
       // The evaluators of the last session come back.
@@ -284,10 +284,10 @@ void main() {
     expect(second!.operators, ['JHM', 'MDF', 'SPR']);
     expect(second.calibrations.single.end, t1);
     expect(second.calibrations.single.devices.single.serial, 'A1');
-    expect(second.battery!.sync.kind, SyncKind.jump);
+    expect(second.battery!.sync.kind, SyncKind.clap);
     expect(second.battery!.sync.auto, AutoSync.marked);
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString('lpt_sync_kind'), 'jump');
+    expect(prefs.getString('lpt_sync_kind'), 'clap');
     expect(prefs.getStringList('lpt_operators'), ['JHM', 'MDF', 'SPR']);
     expect(prefs.getString('lpt_operator'), isNull);
     second.dispose();

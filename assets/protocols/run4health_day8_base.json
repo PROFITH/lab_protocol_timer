@@ -7,7 +7,7 @@
     "da_8__visita_final_arm_1"
   ],
   "sync": {
-    "kind": "clap",
+    "kind": "jump",
     "auto": "marked"
   },
   "ask_rpe": true,

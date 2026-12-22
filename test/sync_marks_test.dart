@@ -57,10 +57,15 @@ void main() {
   test('RUN4HEALTH asks for two jumps in each visit', () {
     for (final (id, first, last) in [('run4health_base', 2, 30), ('run4health_day8_base', 1, 10)]) {
       final b = protocol(id);
-      final windows = runAll(b).syncWindows;
+      final e = runAll(b);
+      final windows = e.syncWindows;
       expect(windows.map((w) => w.syncKind), ['jump', 'jump'], reason: id);
       expect(windows.map((w) => w.activityIndex), [first, last], reason: id);
       expect(windows.map((w) => w.phase), everyElement('static_post'));
+      // After the last activity the button repeats a jump that went wrong.
+      expect(e.phase, SessionPhase.wait);
+      expect(e.syncAvailable, isTrue);
+      expect(e.syncKindNow, 'jump');
       final planned = b.plannedSyncs(minSeconds: ProtocolEngine.minStaticForAutoCue);
       expect(planned.cues, hasLength(2));
       expect(planned.tooShort, isEmpty);

@@ -370,7 +370,10 @@ class ProtocolEngine {
   String get syncKindNow => switch (plan.syncMarkOf(phase)) {
         SyncMark.clap => SyncKind.clap.name,
         SyncMark.jump => SyncKind.jump.name,
-        _ => sync.kind == SyncKind.jump && !noJumpAnimations.contains(plan.animation)
+        // In the wait nobody is lying or cycling any more: a jump that went
+        // wrong at the end of such an activity can be repeated.
+        _ => sync.kind == SyncKind.jump &&
+                (phase == SessionPhase.wait || !noJumpAnimations.contains(plan.animation))
             ? SyncKind.jump.name
             : SyncKind.clap.name,
       };
