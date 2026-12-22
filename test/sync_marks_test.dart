@@ -55,12 +55,12 @@ ActivityBattery battery(List<BatteryActivity> activities, String auto) => Activi
 
 void main() {
   test('RUN4HEALTH asks for two jumps in each visit', () {
-    for (final (id, first, last) in [('run4health_base', 1, 29), ('run4health_day8_base', 1, 10)]) {
+    for (final id in ['run4health_base', 'run4health_day8_base']) {
       final b = protocol(id);
       final e = runAll(b);
       final windows = e.syncWindows;
       expect(windows.map((w) => w.syncKind), ['jump', 'jump'], reason: id);
-      expect(windows.map((w) => w.activityIndex), [first, last], reason: id);
+      expect(windows.map((w) => w.activityIndex), [1, b.activities.length], reason: id);
       expect(windows.map((w) => w.phase), everyElement('static_post'));
       // After the last activity the button repeats a jump that went wrong.
       expect(e.phase, SessionPhase.wait);
