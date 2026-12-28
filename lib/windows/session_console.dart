@@ -1613,6 +1613,7 @@ Future<void> showSessionSummaryDialog(
         final notDone = (summary['not_done'] as num?)?.toInt() ?? 0;
         final syncs = (summary['sync_windows'] as num?)?.toInt() ?? 0;
         final video = summary['video_saved'] == true;
+        final videoProblems = [for (final p in summary['video_problems'] as List? ?? const []) p.toString()];
         final total = (summary['total_seconds'] as num?)?.toDouble() ?? 0;
 
         final after = SensorsAfterSession(session.battery?.sensors ?? const []);
@@ -1655,8 +1656,17 @@ Future<void> showSessionSummaryDialog(
                 line(Icons.sync_rounded, syncs > 0 ? _green : _amber, '$syncs ventanas de sincronización'),
                 line(
                   video ? Icons.videocam_rounded : Icons.videocam_off_rounded,
-                  video ? _green : _amber,
-                  video ? 'Vídeo guardado en la carpeta' : 'Sin vídeo',
+                  !video
+                      ? _amber
+                      : videoProblems.isEmpty
+                          ? _green
+                          : _red,
+                  !video
+                      ? 'Sin vídeo'
+                      : videoProblems.isEmpty
+                          ? 'Vídeo guardado en la carpeta'
+                          : 'Vídeo guardado, PERO REVÍSALO antes de que se vaya el participante:\n'
+                              '${videoProblems.map((p) => '· $p').join('\n')}',
                 ),
                 line(Icons.description_outlined, context.pal.on70, '$files archivos en la carpeta'),
                 if (storeError != null) line(Icons.error_rounded, _red, 'Error al escribir: $storeError'),

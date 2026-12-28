@@ -6,10 +6,12 @@ import 'package:multi_window_manager/multi_window_manager.dart';
 import 'config/default_protocol_configuration.dart';
 import 'models/protocol_configuration.dart';
 import 'services/redcap_connection.dart';
+import 'services/windows_tls_trust.dart';
 import 'session/session_controller.dart';
 import 'session/timer_page.dart';
 import 'setup/participant_setup_page.dart';
 import 'ui/app_theme.dart';
+import 'ui/version_corner.dart';
 import 'utils/app_log.dart';
 import 'utils/self_test.dart';
 import 'windows/monitor_popout.dart';
@@ -19,12 +21,12 @@ import 'windows/theme_sync.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // HTTPS (REDCap) checked by Windows when the app cannot (missing
+  // intermediate or root certificate on this computer).
+  WindowsTlsTrust.install();
 
   final windowId = args.isEmpty ? 0 : int.tryParse(args[0]) ?? 0;
-  // Emergency mode: `lab_protocol_timer.exe sin-monitor` runs the session
-  // without the Research Monitor (no live Polar or video).
-  withoutMonitor = windowId == 0 && args.contains('sin-monitor');
-  // Registro en archivo antes de nada: un cierre en Windows no deja otro rastro.
+  // The log file first: an unexpected close on Windows leaves no other trace.
   await startAppLog(windowId);
   debugPrint('[MAIN] args=$args');
 
@@ -81,6 +83,7 @@ Future<void> main(List<String> args) async {
     // A toggle here is sent to the participant window.
     ThemeSync.install(() => const [0]);
 
+    if (selfTestRequested) countSelfTestFrames();
     runApp(
       ThemeScope(
         builder: (context, mode) => MaterialApp(
@@ -89,6 +92,10 @@ Future<void> main(List<String> args) async {
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,
           themeMode: mode,
+          builder: (context, child) {
+            final page = VersionCorner(child: child!);
+            return selfTestRequested ? SelfTestOverlay(child: page) : page;
+          },
           home: const ResearchMonitorHost(
             protocolConfiguration: defaultProtocolConfiguration,
           ),
@@ -112,7 +119,14 @@ Future<void> main(List<String> args) async {
 
   runApp(const LabTimerApp());
   if (selfTestRequested) {
-    unawaited(runSelfTest((c) => openResearchMonitorWindow(c as ProtocolConfiguration)));
+    countSelfTestFrames();
+    unawaited(runSelfTest(
+      open: (c) => openResearchMonitorWindow(c as ProtocolConfiguration),
+      close: () async {
+        await ResearchMonitorBridge.instance.closeMonitorWindow();
+        await MultiWindowManager.current.destroy();
+      },
+    ));
   }
 }
 
@@ -220,6 +234,7 @@ class _LabTimerAppState extends State<LabTimerApp> with WindowListener {
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
         themeMode: mode,
+        builder: selfTestRequested ? (context, child) => SelfTestOverlay(child: child!) : null,
         home: _setupPage(),
       ),
     );
@@ -231,14 +246,7 @@ class _LabTimerAppState extends State<LabTimerApp> with WindowListener {
 ///
 /// [fresh] rebuilds a monitor left from an earlier evaluation; false only
 /// shows it and updates its devices, keeping what is linked.
-/// Set by the `sin-monitor` argument: the Research Monitor is never opened.
-bool withoutMonitor = false;
-
 Future<void> openResearchMonitorWindow(ProtocolConfiguration configuration, {bool fresh = true}) async {
-  if (withoutMonitor) {
-    debugPrint('[WINDOW] Modo sin Research Monitor: no se abre.');
-    return;
-  }
   final bridge = ResearchMonitorBridge.instance;
   try {
     bridge.setProtocolConfiguration(configuration);

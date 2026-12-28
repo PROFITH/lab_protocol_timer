@@ -11,8 +11,8 @@ import 'csv_stream_writer.dart';
 /// it runs.
 ///
 /// Each participant has a folder, created when the session starts: by
-/// default `<root>/<study code>_<participant>/<visit>` (`R4H_001/D0`), the
-/// layout of the RUN4HEALTH guide that SAVES opens directly, or the folder
+/// default `<root>/<participant code>/<visit>` (`R4H001/D0`), the layout
+/// of the RUN4HEALTH guide that SAVES opens directly, or the folder
 /// chosen for them in the session setup. Everything is written as it
 /// happens: the session state (to resume after a crash), a log of events,
 /// the manifest, the sync windows and the activity markers; the Research
@@ -77,7 +77,8 @@ class SessionStore {
   // Folder names
   // ===========================================================================
 
-  /// Short code of a study for folder names.
+  /// Short code of a study: the start of the codes of its participants
+  /// (`R4H001`).
   static String studyCode(String? study) {
     final s = (study ?? '').trim();
     return switch (s.toUpperCase()) {
@@ -105,18 +106,19 @@ class SessionStore {
     return trimmed.isEmpty ? '_' : trimmed;
   }
 
-  /// `R4H_001` (or `001+002` for several participants without a study).
-  static String participantFolder(String? study, List<ParticipantEntry> participants) {
-    final ids = participants.map((p) => safeName(p.participantId)).join('+');
-    final code = studyCode(study);
-    return code.isEmpty ? ids : '${code}_$ids';
-  }
+  /// The folder of a participant is their code, `R4H001` (`R4H001+R4H002`
+  /// for several participants in one folder): the same text as the REDCap
+  /// record and the start of the file names. The session setup writes the
+  /// code (`ParticipantCode`); nothing is added to it here, so the folder
+  /// and the record cannot differ.
+  static String participantFolder(List<ParticipantEntry> participants) =>
+      participants.map((p) => safeName(p.participantId)).join('+');
 
   /// The automatic folder of a participant's visit, as shown in the setup:
-  /// `<root>/R4H_001/D0`.
-  static String defaultFolder(String root, String? study, ParticipantEntry participant) {
+  /// `<root>/R4H001/D0`.
+  static String defaultFolder(String root, ParticipantEntry participant) {
     final sep = Platform.pathSeparator;
-    return '$root$sep${participantFolder(study, [participant])}$sep'
+    return '$root$sep${participantFolder([participant])}$sep'
         '${visitCode(participant.redcapEventName)}';
   }
 
@@ -133,12 +135,12 @@ class SessionStore {
   /// is not reused: the new one gets the date and time.
   static Future<Directory> chooseFolder({
     required String root,
-    required String? study,
     required List<ParticipantEntry> participants,
     DateTime? now,
   }) async {
     final sep = Platform.pathSeparator;
-    final base = '$root$sep${participantFolder(study, participants)}';
+    final folder = participantFolder(participants);
+    final base = folder.isEmpty ? root : '$root$sep$folder';
     final visit = visitCode(participants.isEmpty ? '' : participants.first.redcapEventName);
     return freeFolder('$base$sep$visit', now: now);
   }
@@ -164,7 +166,6 @@ class SessionStore {
   /// a folder: a repeated one gets the participant ID appended.
   static Future<Map<String, Directory>> chooseFolders({
     required String root,
-    required String? study,
     required List<ParticipantEntry> participants,
     DateTime? now,
   }) async {
@@ -173,7 +174,7 @@ class SessionStore {
     for (final participant in participants) {
       final custom = participant.folder?.trim();
       var path = custom == null || custom.isEmpty
-          ? defaultFolder(root, study, participant)
+          ? defaultFolder(root, participant)
           : custom;
       if (taken.contains(path)) path = '${path}_${safeName(participant.participantId)}';
       final dir = await freeFolder(path, now: now);

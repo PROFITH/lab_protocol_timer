@@ -16,7 +16,8 @@ Sensor óptico en el brazo, en directo: lab_protocol_timer lo conecta por Blueto
 
 1. Cierra Polar Flow y Polar Beat (o apaga el Bluetooth) en los móviles que lo tengan emparejado y aleja otros relojes deportivos.
 2. En la sala de espera, pulsa **Conectar** junto al Verity Sense y elige la unidad cuyo nombre lleva su número de serie.
-3. Comprueba en el monitor los chips PPG, PPI, GYRO y MAG y la aceleración, sin avisos de retraso ni de pérdidas.
+3. Si queda en naranja («Conectado sin ACC, PPG…»), sigue el recuadro que sale debajo: falta emparejarlo con Windows, o Windows guarda un emparejamiento que el sensor ya no acepta. Hasta entonces solo llega el pulso.
+4. Comprueba en el monitor los chips PPG, PPI, GYRO y MAG y la aceleración, sin avisos de retraso ni de pérdidas.
 
 ## Avisos del LED
 

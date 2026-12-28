@@ -56,6 +56,10 @@ class TextureHandler {
   // Sets software mirror state.
   void SetMirrorPreviewState(bool mirror) { mirror_preview_ = mirror; }
 
+  // lab_protocol_timer: id of the registered texture (the camera id), -1 if
+  // none.
+  int64_t texture_id() const { return texture_id_; }
+
  private:
   // Informs flutter texture registrar of updated texture.
   void OnBufferUpdated();

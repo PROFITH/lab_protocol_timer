@@ -47,6 +47,11 @@ class ActivityPlan {
   /// Wait for the evaluator before this activity, also without lap mode.
   final bool waitBefore;
 
+  /// Sync cue this activity asks for in its static phases; null leaves it to
+  /// the protocol.
+  final SyncMark? syncBefore;
+  final SyncMark? syncAfter;
+
   const ActivityPlan({
     required this.index,
     this.name,
@@ -62,6 +67,8 @@ class ActivityPlan {
     this.instructions,
     this.restingHr = false,
     this.waitBefore = false,
+    this.syncBefore,
+    this.syncAfter,
   });
 
   bool get isCalibration => kind == 'calibration';
@@ -74,6 +81,17 @@ class ActivityPlan {
         SessionPhase.post => postSeconds,
         SessionPhase.wait => 0,
       };
+
+  SyncMark? syncMarkOf(SessionPhase phase) => switch (phase) {
+        SessionPhase.prep => syncBefore,
+        SessionPhase.post => syncAfter,
+        _ => null,
+      };
+
+  /// The participant is lying or sitting and [phase] asks for a jump: they
+  /// have to stand up for it.
+  bool standsUpToJump(SessionPhase phase) =>
+      syncMarkOf(phase) == SyncMark.jump && ProtocolEngine.noJumpAnimations.contains(animation);
 
   /// Seconds each face lasts in a calibration box, or null.
   int? get faceSeconds {
@@ -347,11 +365,18 @@ class ProtocolEngine {
   // Sync
   // ===========================================================================
 
-  /// Effective manoeuvre for the current activity.
-  String get syncKindNow =>
-      sync.kind == SyncKind.jump && !noJumpAnimations.contains(plan.animation)
-          ? SyncKind.jump.name
-          : SyncKind.clap.name;
+  /// Effective manoeuvre now: the one the activity asks for in this phase,
+  /// or the protocol's, with a clap where a jump is not possible.
+  String get syncKindNow => switch (plan.syncMarkOf(phase)) {
+        SyncMark.clap => SyncKind.clap.name,
+        SyncMark.jump => SyncKind.jump.name,
+        // In the wait nobody is lying or cycling any more: a jump that went
+        // wrong at the end of such an activity can be repeated.
+        _ => sync.kind == SyncKind.jump &&
+                (phase == SessionPhase.wait || !noJumpAnimations.contains(plan.animation))
+            ? SyncKind.jump.name
+            : SyncKind.clap.name,
+      };
 
   bool get cueActive => cue != null;
 
@@ -411,6 +436,8 @@ class ProtocolEngine {
   bool get _autoCueWanted {
     if (!phase.isStatic || plan.isCalibration || _autoCueGiven) return false;
     if (plannedPhaseSeconds < minStaticForAutoCue) return false;
+    final mark = plan.syncMarkOf(phase);
+    if (mark != null) return mark != SyncMark.none;
     return switch (sync.auto) {
       AutoSync.everyStatic => true,
       // The first static phase of this session (whatever activity it
@@ -421,7 +448,7 @@ class ProtocolEngine {
           (phase == SessionPhase.post &&
               lastIndex != null &&
               activityIndex == lastIndex),
-      AutoSync.manual => false,
+      AutoSync.manual || AutoSync.marked => false,
     };
   }
 

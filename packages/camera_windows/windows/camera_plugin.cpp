@@ -19,6 +19,7 @@
 #include <memory>
 
 #include "audio_inputs.h"
+#include "frame_monitor.h"
 #include "capture_device_info.h"
 #include "com_heap_ptr.h"
 #include "messages.g.h"
@@ -127,6 +128,10 @@ void CameraPlugin::RegisterWithRegistrar(
   // lab_protocol_timer: microphone choice.
   plugin->audio_inputs_channel_ =
       CreateAudioInputsChannel(registrar->messenger());
+  // lab_protocol_timer: whether the image of each camera changes. The
+  // cameras of this engine note their frames under its texture registrar.
+  plugin->frame_monitor_channel_ = CreateFrameMonitorChannel(
+      registrar->messenger(), registrar->texture_registrar());
 
   registrar->AddPlugin(std::move(plugin));
 }

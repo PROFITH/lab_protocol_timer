@@ -214,6 +214,9 @@ class CaptureControllerImpl : public CaptureController,
 
   uint32_t preview_frame_width_ = 0;
   uint32_t preview_frame_height_ = 0;
+  // lab_protocol_timer: presentation time of the last preview sample, for
+  // the frame monitor. Only touched on the capture thread.
+  uint64_t last_sample_time_us_ = 0;
   UINT dx_device_reset_token_ = 0;
   std::unique_ptr<RecordHandler> record_handler_;
   std::unique_ptr<PreviewHandler> preview_handler_;
