@@ -331,7 +331,7 @@ jobs:
           prerelease: true
           make_latest: 'false'
           body: |
-            **Pre-release: not yet tried on a laboratory computer. Do not install it for a session.** It becomes the latest release once it has been tried (`docs/releasing.md`).
+            **Pre-release, for trial sessions only: not yet tried on a laboratory computer. Do not collect study data with it.** It becomes the latest release once it has been tried (`docs/releasing.md`).
 
             See CHANGELOG.md. Install with lab_protocol_timer_setup_${{ env.VERSION }}.exe, or unzip the portable zip (`_windows.zip`) and run lab_protocol_timer.exe. The `_symbols.zip` is not needed to use the app: it is for reading a crash report.
 
